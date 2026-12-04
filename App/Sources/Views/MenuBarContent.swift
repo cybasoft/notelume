@@ -1,14 +1,14 @@
 import NoteLumeCore
 import SwiftUI
 
-/// Menubar interface: quick capture, search, sticky notes, reminders, recents and tags (requirements §9).
+/// Menubar interface: quick capture, search, upcoming reminders and recent notes (requirements §9).
 struct MenuBarContent: View {
     @Bindable var model: AppModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var query = ""
     @State private var recentNotes: [NoteSummary] = []
-    @State private var listHeight: CGFloat = 0
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let _ = model.changeTick   // re-query when notes change
@@ -23,15 +23,14 @@ struct MenuBarContent: View {
                 .padding(16)
             } else {
                 actions
-                Divider()
                 searchField
                 if !searchQuery.isEmpty {
                     if searchResults.isEmpty {
                         VStack(spacing: 6) {
-                            Text("No notes match \"\(searchQuery)\"")
+                            Text("No notes match “\(searchQuery)”")
                                 .font(.callout).foregroundStyle(.secondary)
-                            Button("Clear Search") { query = "" }
-                                .buttonStyle(.plain)
+                            Text("Press ↵ to start a note with this text.")
+                                .font(.caption).foregroundStyle(.tertiary)
                         }
                         .frame(maxWidth: .infinity, minHeight: 72)
                         .padding(.horizontal, 10)
@@ -43,44 +42,21 @@ struct MenuBarContent: View {
                         .padding(.vertical, 6)
                     }
                 } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
-                            header("Recent")
-                            if !model.initialIndexLoaded {
-                                Text("Loading recent notes…")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                            } else if recentNotes.isEmpty {
-                                HStack {
-                                    Text("No recent notes").font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    Button("Browse All") { openLibrary() }
-                                        .buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                            } else {
-                                ForEach(recentNotes) { note in
-                                    MenuNoteRow(model: model, note: note, showReminder: false)
-                                }
-                            }
-                            reminders
-                            section("Sticky", model.hits(matching: SearchQuery(sticky: true, limit: 8)).map(\.note))
-                            labels
-                        }
-                        .padding(.vertical, 6)
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: MenuListHeightKey.self, value: proxy.size.height)
-                        })
+                    ViewThatFits(in: .vertical) {
+                        sectionsList
+                        ScrollView { sectionsList }
                     }
-                    .frame(height: min(max(listHeight, 200), 520))
-                    .onPreferenceChange(MenuListHeightKey.self) { listHeight = $0 }
+                    .frame(maxHeight: 440)
                 }
                 Divider()
                 footer
             }
         }
-        .frame(width: 340)
-        .onAppear(perform: refreshRecentNotes)
+        .frame(width: 360)
+        .onAppear {
+            refreshRecentNotes()
+            DispatchQueue.main.async { searchFocused = true }
+        }
         .onChange(of: model.changeTick) { _, _ in refreshRecentNotes() }
         .onChange(of: model.initialIndexLoaded) { _, _ in refreshRecentNotes() }
         .onChange(of: model.settings?.menuBarRecentCount ?? 6) { _, _ in refreshRecentNotes() }
@@ -89,32 +65,125 @@ struct MenuBarContent: View {
 
     // MARK: Pieces
 
+    /// Upcoming reminders, then recent notes. Shown whole when it fits, scrolled when it doesn't.
+    private var sectionsList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            reminders
+            header("Recent")
+            if !model.initialIndexLoaded {
+                Text("Loading recent notes…")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+            } else if recentNotes.isEmpty {
+                HStack {
+                    Text("No recent notes").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Browse All") { openLibrary() }
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+            } else {
+                ForEach(recentNotes) { note in
+                    MenuNoteRow(model: model, note: note, showReminder: false)
+                }
+            }
+        }
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var newNoteSubtitle: String {
+        let opens = model.settings?.noteOpenMode == .library ? "Opens in app window" : "Opens in a window"
+        guard let shortcut = model.settings?.newNoteHotKey?.display else { return opens }
+        return "\(opens) · \(shortcut)"
+    }
+
+    private var browseSubtitle: String {
+        model.settings?.searchHotKey.map { "\($0.display) to search" } ?? "Open the library"
+    }
+
     private var actions: some View {
         HStack(spacing: 8) {
-            Button { model.createNote() } label: { Label("New Note", systemImage: "square.and.pencil") }
+            HStack(spacing: 0) {
+                Button { model.createNote() } label: {
+                    VStack(spacing: 2) {
+                        Text("New note").font(.callout.weight(.semibold))
+                        Text(newNoteSubtitle).font(.caption2).opacity(0.75).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .keyboardShortcut("n")
-            Button { model.createNote(sticky: true) } label: { Label("Sticky", systemImage: "pin") }
-            Spacer()
-            Button { openLibrary() } label: { Label("Browse All", systemImage: "square.grid.2x2") }
+                Color.white.opacity(0.25).frame(width: 1).padding(.vertical, 8)
+                Menu {
+                    Button("New Note") { model.createNote() }
+                    Button("New Sticky Note") { model.createNote(sticky: true) }
+                } label: {
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                        .frame(width: 34, height: 52)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More ways to create a note")
+            }
+            .foregroundStyle(.white)
+            .frame(height: 52)
+            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10))
+
+            Button { openLibrary() } label: {
+                VStack(spacing: 2) {
+                    Text("Browse all").font(.callout.weight(.semibold))
+                    Text(browseSubtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(width: 112, height: 52)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
         }
-        .padding(10)
+        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 10)
+    }
+
+    /// Return starts a note with whatever was typed, so the field doubles as quick capture.
+    private func startNote() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        model.createNote(body: text)
+        query = ""
     }
 
     private var searchField: some View {
-        HStack {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search notes", text: $query)
+            TextField("Search or start a note…", text: $query)
                 .textFieldStyle(.plain)
-                .accessibilityLabel("Search notes")
+                .focused($searchFocused)
+                .onSubmit(startNote)
+                .accessibilityLabel("Search or start a note")
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .accessibilityLabel("Clear search")
             }
+            HStack(spacing: 3) {
+                Image(systemName: "return")
+                Text("new")
+            }
+            .font(.caption2).foregroundStyle(.secondary)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.secondary.opacity(0.4)))
+            .accessibilityHidden(true)
         }
-        .padding(8)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(searchFocused ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: searchFocused ? 1.5 : 1)
+        )
+        .padding(.horizontal, 12).padding(.bottom, 6)
     }
 
     private var searchResults: [NoteSummary] {
@@ -136,32 +205,24 @@ struct MenuBarContent: View {
         if !upcoming.isEmpty { section("Upcoming", Array(upcoming.prefix(6)), reminderStyle: true) }
     }
 
-    @ViewBuilder private var labels: some View {
-        if !model.labelCounts.isEmpty {
-            header("Tags")
-            FlowLabels(labels: model.labelCounts) { label in
-                model.selection = .label(label)
-                openLibrary()
-            }
-            .padding(.horizontal, 12).padding(.bottom, 4)
-        }
-    }
-
     private var footer: some View {
-        HStack {
+        HStack(spacing: 14) {
             if case .unavailable = model.availability {
                 Label("Notes folder offline", systemImage: "externaldrive.badge.exclamationmark").font(.caption).foregroundStyle(.orange)
+            } else {
+                Text("\(model.allNoteCount) \(model.allNoteCount == 1 ? "note" : "notes")")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
             Button("Settings…", action: showSettings).buttonStyle(.plain).font(.callout)
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).font(.callout)
         }
-        .padding(10)
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     private func header(_ title: String, tint: Color = .secondary) -> some View {
-        Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(tint)
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+        Text(title.uppercased()).font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(tint)
+            .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
     }
 
     @ViewBuilder private func section(_ title: String, _ notes: [NoteSummary], reminderStyle: Bool = false, tint: Color = .secondary) -> some View {
@@ -188,11 +249,6 @@ struct MenuBarContent: View {
     }
 }
 
-private struct MenuListHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct MenuNoteRow: View {
     let model: AppModel
     let note: NoteSummary
@@ -200,26 +256,28 @@ private struct MenuNoteRow: View {
     @State private var hovering = false
 
     var body: some View {
-        Button { model.openNote(note.id) } label: {
-            HStack(spacing: 8) {
-                Circle().fill(Color(nsColor: NSColor(hex: note.color) ?? .tertiaryLabelColor)).frame(width: 9, height: 9)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(note.title).lineLimit(1)
-                    if showReminder, let r = note.reminder {
-                        Text(r.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(r < Date() ? .red : .secondary)
-                    } else if !note.preview.isEmpty {
-                        Text(note.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 8) {
+            Button { model.openNote(note.id) } label: {
+                HStack(spacing: 10) {
+                    Circle().fill(Color(nsColor: NSColor(hex: note.color) ?? .tertiaryLabelColor)).frame(width: 9, height: 9)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(note.title).font(.callout.weight(.semibold)).lineLimit(1)
+                        if showReminder, let r = note.reminder {
+                            Text("Reminder · \(r.reminderDescription)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        } else if !note.preview.isEmpty {
+                            Text(note.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                if note.sticky { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary) }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(hovering ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 5))
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            trailing
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(hovering ? Color.primary.opacity(0.08) : (showReminder ? Color.primary.opacity(0.05) : .clear), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 6)
         .onHover { hovering = $0 }
         .contextMenu {
             Button(note.sticky ? "Unpin from Sticky" : "Make Sticky") { model.setSticky(note.id, !note.sticky) }
@@ -233,24 +291,47 @@ private struct MenuNoteRow: View {
             Button("Move to Trash", role: .destructive) { model.trash(note.id) }
         }
     }
+
+    @ViewBuilder private var trailing: some View {
+        if showReminder, let r = note.reminder {
+            Text(MenuBarContent.reminderBadge(for: r))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(r < Date() ? Color.red : Color.accentColor)
+        } else if hovering {
+            Button { model.setSticky(note.id, !note.sticky) } label: {
+                Image(systemName: note.sticky ? "pin.fill" : "pin")
+                    .font(.caption)
+                    .frame(width: 26, height: 26)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help(note.sticky ? "Unpin from Sticky Notes" : "Pin to Sticky Notes")
+            .accessibilityLabel(note.sticky ? "Unpin from Sticky Notes" : "Pin to Sticky Notes")
+        } else if note.sticky {
+            Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
 }
 
-private struct FlowLabels: View {
-    let labels: [LabelCount]
-    let pick: (String) -> Void
+extension MenuBarContent {
+    /// Compact distance to a reminder, e.g. "in 7h" or "20m ago".
+    static func reminderBadge(for date: Date, now: Date = Date()) -> String {
+        let seconds = date.timeIntervalSince(now)
+        let distance = abs(seconds)
+        let text: String
+        if distance < 3600 { text = "\(max(1, Int(distance / 60)))m" }
+        else if distance < 48 * 3600 { text = "\(Int(distance / 3600))h" }
+        else { text = "\(Int(distance / 86400))d" }
+        return seconds >= 0 ? "in \(text)" : "\(text) ago"
+    }
+}
 
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(labels) { lc in
-                    Button { pick(lc.label) } label: {
-                        Text("\(lc.label) \(lc.count)").font(.caption)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
+extension Date {
+    /// "Today, 5:00 PM", "Tomorrow, 9:00 AM" or an abbreviated date.
+    var reminderDescription: String {
+        let time = formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(self) { return "Today, \(time)" }
+        if Calendar.current.isDateInTomorrow(self) { return "Tomorrow, \(time)" }
+        return formatted(date: .abbreviated, time: .shortened)
     }
 }

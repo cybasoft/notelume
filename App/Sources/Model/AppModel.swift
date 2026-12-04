@@ -250,7 +250,7 @@ final class AppModel {
 
     /// Creates the file immediately (valid frontmatter, UUID name) and opens it for typing.
     /// If currently inside a filter view (e.g. a label or sticky view), that filter is automatically applied.
-    func createNote(labels: [String] = [], sticky: Bool = false, open: Bool = true) {
+    func createNote(body: String = "", labels: [String] = [], sticky: Bool = false, open: Bool = true) {
         guard let store else { return }
         var effectiveLabels = labels
         var effectiveSticky = sticky
@@ -272,7 +272,7 @@ final class AppModel {
         Task {
             do {
                 let note = try await store.create(
-                    labels: effectiveLabels, sticky: effectiveSticky, color: color,
+                    body: body, labels: effectiveLabels, sticky: effectiveSticky, color: color,
                     textColor: textColor, markdown: markdown)
                 if open { openNote(note.document.metadata.id) }
             } catch { lastError = error.localizedDescription }

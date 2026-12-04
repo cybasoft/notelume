@@ -111,11 +111,13 @@ struct NoteCard: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(accent.opacity(bg == nil ? 0.15 : 0.3), lineWidth: 1)
         }
-        .overlay(alignment: .leading) {
-            // The selected note in the list keeps a colored left edge.
+        .overlay {
+            // The selected note in the list keeps a colored left edge, clipped to the card's rounded corners.
             if inSidebar && model.selectedNoteID == note.id {
-                UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10)
-                    .fill(accent).frame(width: 3)
+                Rectangle().fill(accent)
+                    .frame(width: 3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 10))

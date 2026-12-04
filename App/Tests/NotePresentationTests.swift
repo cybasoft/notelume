@@ -227,6 +227,31 @@ import Testing
         }
     }
 
+    @Test func reminderBadgeShowsTheDistanceToTheReminder() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(MenuBarContent.reminderBadge(for: now.addingTimeInterval(7 * 3600 + 120), now: now) == "in 7h")
+        #expect(MenuBarContent.reminderBadge(for: now.addingTimeInterval(15 * 60), now: now) == "in 15m")
+        #expect(MenuBarContent.reminderBadge(for: now.addingTimeInterval(10), now: now) == "in 1m")
+        #expect(MenuBarContent.reminderBadge(for: now.addingTimeInterval(-20 * 60), now: now) == "20m ago")
+        #expect(MenuBarContent.reminderBadge(for: now.addingTimeInterval(3 * 86_400), now: now) == "in 3d")
+    }
+
+    @Test func startingANoteFromTheMenuBarKeepsTheTypedText() async throws {
+        try await withFixture { root, _ in
+            let notes = root.appendingPathComponent("notes"), support = root.appendingPathComponent("support")
+            try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let store = try NoteStore(notesDirectory: notes, supportDirectory: support)
+            try store.index.setSetting("spotlightEnabled", "0")
+            let model = AppModel()
+            await model.attach(store, notesDirectory: notes)
+            model.createNote(body: "Call the dentist", open: false)
+            try await eventually { model.hits.contains { $0.note.title == "Call the dentist" } }
+            #expect(model.hits.map(\.note.title) == ["Call the dentist"])
+            await store.stop()
+        }
+    }
+
     @Test func appWindowUsesTheNoteColorAsAccentAndNoteWindowsColorEverything() async throws {
         try await withEditor(markdown: false) { hosting in
             let editor = try #require(views(MarkdownTextView.self, in: hosting).first)

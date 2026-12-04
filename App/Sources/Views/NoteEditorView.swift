@@ -503,12 +503,7 @@ struct NoteEditorView: View {
         .accessibilityLabel(help)
     }
 
-    private func reminderText(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(date) { return "Today, \(time)" }
-        if Calendar.current.isDateInTomorrow(date) { return "Tomorrow, \(time)" }
-        return date.formatted(date: .abbreviated, time: .shortened)
-    }
+    private func reminderText(_ date: Date) -> String { date.reminderDescription }
 
     @ViewBuilder private var statusIndicator: some View {
         if isTyping {
