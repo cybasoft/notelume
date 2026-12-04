@@ -3,7 +3,7 @@ import NoteLumeCore
 import SwiftUI
 
 extension NSAttributedString.Key {
-    /// Marks source characters replaced by image and divider previews in visual mode.
+    /// Marks source characters hidden from layout in visual mode.
     static let qnHidden = NSAttributedString.Key("notelume.hidden")
     static let qnForegroundRole = NSAttributedString.Key("notelume.foregroundRole")
 }
@@ -520,7 +520,7 @@ struct MarkdownEditor: NSViewRepresentable {
             for span in cachedSpans { style(span, in: storage, base: base) }
             layoutTables(tables, in: storage, hidden: &newHidden)
 
-            // Syntax markers retain their metrics so selection changes cannot reflow the note.
+            // Most syntax markers retain their metrics so selection changes cannot reflow the note.
             for span in cachedSpans {
                 for r in span.syntax where NSMaxRange(r) <= storage.length {
                     if visual, case .checkbox = span.kind { continue }
@@ -539,6 +539,9 @@ struct MarkdownEditor: NSViewRepresentable {
                         let touching = MarkdownEditing.selection(sel, touches: lines)
                         if touching {
                             setColor(.tertiaryLabelColor, in: storage, range: r)
+                        } else if case .heading = span.kind {
+                            storage.addAttribute(.qnHidden, value: true, range: r)
+                            newHidden.append(r)
                         } else {
                             setColor(.clear, in: storage, range: r)
                         }
