@@ -15,8 +15,8 @@ public struct TextEdit: Equatable, Sendable {
 }
 
 /// Pure text-editing behaviours for the Markdown editor (list continuation,
-/// emphasis toggling, indentation). They only ever return replacements; nothing
-/// here normalises or reformats the rest of the document.
+/// checklist shortcuts, emphasis toggling, indentation). They only ever return
+/// replacements; nothing here normalises or reformats the rest of the document.
 public enum MarkdownEditing {
     public enum SlashCommand: String, CaseIterable, Sendable {
         case code
@@ -182,6 +182,34 @@ public enum MarkdownEditing {
             ns.substring(with: NSRange(location: selection.location, length: 1)) == typed
         else { return nil }
         return NSRange(location: selection.location + 1, length: 0)
+    }
+
+    /// Turns a typed empty `[]` at the start of a line into an unchecked list item.
+    public static func completeChecklistShortcut(in text: String, selection: NSRange) -> TextEdit? {
+        let ns = text as NSString
+        guard selection.length == 0, selection.location <= ns.length else { return nil }
+        let lineRange = ns.lineRange(for: selection)
+        var contentRange = lineRange
+        while contentRange.length > 0 {
+            let character = ns.character(at: NSMaxRange(contentRange) - 1)
+            guard character == 0x0A || character == 0x0D else { break }
+            contentRange.length -= 1
+        }
+        let line = ns.substring(with: contentRange) as NSString
+        var indentLength = 0
+        while indentLength < line.length {
+            let character = line.character(at: indentLength)
+            guard character == 0x20 || character == 0x09 else { break }
+            indentLength += 1
+        }
+        guard line.substring(from: indentLength) == "[]",
+            selection.location == contentRange.location + indentLength + 1
+        else { return nil }
+
+        let replacement = line.substring(to: indentLength) + "- [ ] "
+        return TextEdit(
+            range: contentRange, replacement: replacement,
+            selection: NSRange(location: contentRange.location + (replacement as NSString).length, length: 0))
     }
 
     public static func continueQuote(in text: String, selection: NSRange) -> TextEdit? {

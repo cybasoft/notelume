@@ -49,14 +49,14 @@ struct LibraryView: View {
         }
         .onChange(of: model.selection) { _, _ in selectVisibleNote() }
         .onChange(of: model.searchText) { _, _ in selectVisibleNote() }
-        .alert("Rename Label", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Label", text: $renameText)
+        .alert("Rename Tag", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Tag", text: $renameText)
             Button("Rename") { if let old = renaming { model.renameLabel(old, to: renameText) }; renaming = nil }
             Button("Cancel", role: .cancel) { renaming = nil }
         } message: {
-            Text("This updates every note that uses the label. Renaming to an existing label merges them.")
+            Text("This updates every note that uses the tag. Renaming to an existing tag merges them.")
         }
-        .confirmationDialog("Remove this label from all notes?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+        .confirmationDialog("Remove this tag from all notes?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Remove “\(deleting ?? "")”", role: .destructive) { if let l = deleting { model.deleteLabel(l) }; deleting = nil }
         } message: {
             Text("The notes themselves are kept.")
@@ -74,16 +74,16 @@ struct LibraryView: View {
                 Label("Sticky", systemImage: "pin")
                     .badge(model.stickyNoteCount)
                     .tag(SidebarItem.sticky)
-                Label("Upcoming Reminders", systemImage: "bell")
+                Label("Reminders", systemImage: "bell")
                     .badge(model.reminderStatus?.upcoming.count ?? 0)
                     .tag(SidebarItem.upcoming)
                 Label("Overdue", systemImage: "bell.badge")
                     .badge(model.reminderStatus?.overdue.count ?? 0)
                     .tag(SidebarItem.overdue)
             }
-            Section("Labels") {
+            Section("Tags") {
                 if model.labelCounts.isEmpty {
-                    Text("No labels yet").foregroundStyle(.secondary).font(.callout)
+                    Text("No tags yet").foregroundStyle(.secondary).font(.callout)
                 }
                 ForEach(model.labelCounts) { lc in
                     Label(lc.label, systemImage: "tag")
@@ -115,7 +115,7 @@ struct LibraryView: View {
         switch model.selection {
         case .all: "All Notes"
         case .sticky: "Sticky Notes"
-        case .upcoming: "Upcoming Reminders"
+        case .upcoming: "Reminders"
         case .overdue: "Overdue"
         case .label(let l): l
         case .trash: "Trash"
@@ -210,7 +210,7 @@ struct LibraryView: View {
 
     private var newNoteHelp: String {
         switch model.selection {
-        case .label(let l): "New note with label “\(l)” (⌘N)"
+        case .label(let l): "New note with tag “\(l)” (⌘N)"
         case .sticky: "New sticky note (⌘N)"
         default: "New note (⌘N)"
         }

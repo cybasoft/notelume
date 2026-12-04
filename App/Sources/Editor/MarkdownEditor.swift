@@ -1762,6 +1762,12 @@ final class MarkdownTextView: NSTextView {
             apply(edit)
             return
         }
+        if typed == "]", !isInsideCodeBlock(at: selection.location),
+            let edit = MarkdownEditing.completeChecklistShortcut(in: string, selection: selection)
+        {
+            apply(edit)
+            return
+        }
         if let next = MarkdownEditing.closingCharacterSelection(
             in: string, selection: selection, typed: typed)
         {

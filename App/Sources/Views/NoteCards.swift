@@ -121,7 +121,7 @@ struct NoteCard: View {
     @ViewBuilder private var menu: some View {
         Button("Open") { model.openNote(note.id) }
         Button(note.sticky ? "Unpin from Sticky" : "Make Sticky") { model.setSticky(note.id, !note.sticky) }
-        Menu("Labels") {
+        Menu("Tags") {
             ForEach(model.labelCounts) { lc in
                 Button { model.toggleLabel(lc.label, on: note.id) } label: {
                     if note.labels.contains(lc.label) { Label(lc.label, systemImage: "checkmark") } else { Text(lc.label) }
@@ -180,7 +180,7 @@ struct NoteCardLabels: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Labels: \(labels.joined(separator: ", "))")
+            .accessibilityLabel("Tags: \(labels.joined(separator: ", "))")
         }
     }
 

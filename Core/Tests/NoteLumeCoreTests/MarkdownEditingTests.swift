@@ -219,6 +219,23 @@ import Testing
                 in: "(x", selection: NSRange(location: 1, length: 0), typed: ")") == nil)
     }
 
+    @Test func emptyBracketsAtLineStartBecomeChecklist() throws {
+        let text = "  []"
+        let edit = try #require(MarkdownEditing.completeChecklistShortcut(
+            in: text, selection: NSRange(location: 3, length: 0)))
+        #expect(apply(edit, to: text).0 == "  - [ ] ")
+        #expect(edit.selection == NSRange(location: 8, length: 0))
+    }
+
+    @Test func checklistShortcutLeavesOtherBracketsAlone() {
+        for (text, cursor) in [("text []", 6), ("[] text", 1), ("[", 1)] {
+            #expect(MarkdownEditing.completeChecklistShortcut(
+                in: text, selection: NSRange(location: cursor, length: 0)) == nil)
+        }
+        #expect(MarkdownEditing.completeChecklistShortcut(
+            in: "[]", selection: NSRange(location: 0, length: 0)) == nil)
+    }
+
     @Test func typingThreeBackticksCompletesFencedBlock() throws {
         var text = ""
         var selection = NSRange(location: 0, length: 0)

@@ -51,7 +51,7 @@ private struct GeneralSettings: View {
                 settings.spotlightEnabled = $0
                 if let s = model.store { model.spotlight.reindexAll(from: s.index, enabled: $0) }
             }))
-            Text("Spotlight receives titles, labels and a short preview only. NoteLume search never depends on it.")
+            Text("Spotlight receives titles, tags and a short preview only. NoteLume search never depends on it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -89,7 +89,7 @@ private struct EditorSettings: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
                     .accessibilityLabel("Code font preview")
             }
-            Text("Both modes edit the same Markdown. Switching never changes your text. Metadata (labels, color, reminder) stays hidden above the note body and is preserved on save.")
+            Text("Both modes edit the same Markdown. Switching never changes your text. Metadata (tags, color, reminder) stays hidden above the note body and is preserved on save.")
                 .font(.caption).foregroundStyle(.secondary)
             Text("Shortcuts: ⌘B bold, ⌘I italic, ⌘E code. Click a checkbox to toggle it. ⌘-click a link to open it.")
                 .font(.caption).foregroundStyle(.secondary)

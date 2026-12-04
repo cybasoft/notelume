@@ -516,7 +516,7 @@ struct NoteEditorView: View {
                 Banner(
                     icon: "doc.badge.gearshape", tint: .blue,
                     text:
-                        "This file has no metadata block, so labels, color and reminders can't be saved yet."
+                        "This file has no metadata block, so tags, color and reminders can't be saved yet."
                 ) {
                     Button("Initialize Metadata") { session.initializeMetadata() }
                 }
@@ -530,7 +530,7 @@ struct NoteEditorView: View {
         }
     }
 
-    // MARK: Labels
+    // MARK: Tags
 
     private var labelBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -554,8 +554,8 @@ struct NoteEditorView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Add a label")
-                .accessibilityLabel("Add a label")
+                .help("Add a tag")
+                .accessibilityLabel("Add a tag")
             }
             .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
         }
@@ -764,7 +764,7 @@ private struct EditorToast {
     let undo: (() -> Void)?
 }
 
-// MARK: - Label chip
+// MARK: - Tag chip
 
 /// The remove button appears on hover so a chip can't be dropped by an accidental click.
 private struct LabelChip: View {
@@ -788,14 +788,14 @@ private struct LabelChip: View {
             .frame(width: 12, height: 14)
             .opacity(hovering || removeFocused ? 1 : 0)
             .focused($removeFocused)
-            .help("Remove label")
-            .accessibilityLabel("Remove label \(text)")
+            .help("Remove tag")
+            .accessibilityLabel("Remove tag \(text)")
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(Color(nsColor: color).opacity(0.13), in: Capsule())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Remove label", remove)
+        .accessibilityAction(named: "Remove tag", remove)
     }
 }
 
@@ -814,7 +814,7 @@ private struct WindowTitle: NSViewRepresentable {
     func updateNSView(_ view: TitleView, context: Context) { view.title = title }
 }
 
-// MARK: - Label picker
+// MARK: - Tag picker
 
 struct LabelPicker: View {
     let selected: [String]
@@ -824,9 +824,9 @@ struct LabelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Labels").font(.headline)
+            Text("Tags").font(.headline)
             HStack {
-                TextField("New label", text: $newLabel).onSubmit(add)
+                TextField("New tag", text: $newLabel).onSubmit(add)
                 Button("Add", action: add).disabled(
                     newLabel.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -834,7 +834,7 @@ struct LabelPicker: View {
                 $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
             }
             if options.isEmpty {
-                Text("Type a name above to create your first label.").font(.callout)
+                Text("Type a name above to create your first tag.").font(.callout)
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {

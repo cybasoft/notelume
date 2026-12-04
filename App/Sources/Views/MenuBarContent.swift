@@ -1,7 +1,7 @@
 import NoteLumeCore
 import SwiftUI
 
-/// Menubar interface: quick capture, search, sticky notes, reminders, recents and labels (requirements §9).
+/// Menubar interface: quick capture, search, sticky notes, reminders, recents and tags (requirements §9).
 struct MenuBarContent: View {
     @Bindable var model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -138,7 +138,7 @@ struct MenuBarContent: View {
 
     @ViewBuilder private var labels: some View {
         if !model.labelCounts.isEmpty {
-            header("Labels")
+            header("Tags")
             FlowLabels(labels: model.labelCounts) { label in
                 model.selection = .label(label)
                 openLibrary()
@@ -223,7 +223,7 @@ private struct MenuNoteRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             Button(note.sticky ? "Unpin from Sticky" : "Make Sticky") { model.setSticky(note.id, !note.sticky) }
-            Menu("Labels") {
+            Menu("Tags") {
                 ForEach(model.labelCounts) { lc in
                     Button { model.toggleLabel(lc.label, on: note.id) } label: {
                         if note.labels.contains(lc.label) { Label(lc.label, systemImage: "checkmark") } else { Text(lc.label) }
