@@ -363,14 +363,17 @@ import Testing
 
     @Test func noteEditorHeaderIsCompactAndOpensInTheModeOfTheNote() async throws {
         for (markdown, mode) in [(true, EditorMode.visual), (false, EditorMode.source)] {
-            try await withEditor(markdown: markdown) { hosting in
-                let editor = try #require(views(MarkdownTextView.self, in: hosting).first)
-                #expect(editor.coordinator?.parent.mode == mode)
-                let scroll = try #require(editor.enclosingScrollView)
-                let frame = scroll.convert(scroll.bounds, to: hosting)
-                let distanceFromTop = hosting.isFlipped ? frame.minY : hosting.bounds.height - frame.maxY
-                // A vertical-axis title field once pushed the editor halfway down the window.
-                #expect(distanceFromTop < 160)
+            for windowed in [false, true] {
+                try await withEditor(markdown: markdown, windowed: windowed) { hosting in
+                    let editor = try #require(views(MarkdownTextView.self, in: hosting).first)
+                    #expect(editor.coordinator?.parent.mode == mode)
+                    let scroll = try #require(editor.enclosingScrollView)
+                    let frame = scroll.convert(scroll.bounds, to: hosting)
+                    let distanceFromTop = hosting.isFlipped ? frame.minY : hosting.bounds.height - frame.maxY
+                    // A vertical-axis title field once pushed the editor halfway down the window. Note windows
+                    // also carry a large title line above the tags.
+                    #expect(distanceFromTop < (windowed ? 230 : 160))
+                }
             }
         }
     }

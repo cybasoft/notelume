@@ -74,6 +74,7 @@ struct NoteEditorView: View {
         VStack(spacing: 0) {
             banners
             headerBar
+            if windowState != nil { windowTitleRow }
             tagBar
             formattingToolbar
             if showFindBar { findBar }
@@ -126,11 +127,13 @@ struct NoteEditorView: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            if let accent {
-                Circle().fill(Color(nsColor: accent)).frame(width: 9, height: 9)
-                    .accessibilityHidden(true)
+            if windowState == nil {
+                if let accent { titleDot(accent) }
+                titleField(large: false)
+            } else {
+                // Note windows show the title on its own line below, so it isn't squeezed beside the window buttons.
+                Spacer(minLength: 0)
             }
-            titleField
             PresentationTabs(
                 selection: $presentation,
                 selectedFill: accent.map { Color(nsColor: $0) } ?? Color(nsColor: textColor).opacity(0.18),
@@ -143,6 +146,18 @@ struct NoteEditorView: View {
         .overlay(alignment: .bottom) {
             if let accent { Color(nsColor: accent).opacity(0.3).frame(height: 1) }
         }
+    }
+
+    private func titleDot(_ accent: NSColor) -> some View {
+        Circle().fill(Color(nsColor: accent)).frame(width: 9, height: 9).accessibilityHidden(true)
+    }
+
+    private var windowTitleRow: some View {
+        HStack(spacing: 8) {
+            if let accent { titleDot(accent) }
+            titleField(large: true)
+        }
+        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 2)
     }
 
     private var tagBar: some View {
@@ -257,8 +272,11 @@ struct NoteEditorView: View {
 
     // MARK: Title
 
-    /// Shown centered in the header. A note without an explicit title uses its first line; click to set one.
-    @ViewBuilder private var titleField: some View {
+    /// A note without an explicit title uses its first line; click to set one. Small and centered (or left with the
+    /// accent dot) in the app window header; large, bold and left-aligned on its own line in note windows.
+    @ViewBuilder private func titleField(large: Bool) -> some View {
+        let leading = large || accent != nil
+        let font: Font = large ? .system(size: 22, weight: .bold) : .callout.weight(.semibold)
         if meta.title != nil || editingTitle {
             TextField(
                 "Title",
@@ -277,21 +295,21 @@ struct NoteEditorView: View {
                     })
             )
             .textFieldStyle(.plain)
-            .font(.callout.weight(.semibold))
-            .multilineTextAlignment(accent == nil ? .center : .leading)
+            .font(font)
+            .multilineTextAlignment(leading ? .leading : .center)
             .focused($titleFocused)
             .onSubmit { titleFocused = false }
-            .frame(maxWidth: .infinity, alignment: accent == nil ? .center : .leading)
+            .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
             .foregroundStyle(Color(nsColor: textColor))
             .help("Title. Clear it to go back to the first line of the note.")
         } else {
             Button(action: beginEditingTitle) {
                 Text(session.document.displayTitle)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
+                    .font(font)
+                    .lineLimit(large ? 2 : 1)
                     .truncationMode(.tail)
                     .foregroundStyle(Color(nsColor: textColor))
-                    .frame(maxWidth: .infinity, alignment: accent == nil ? .center : .leading)
+                    .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
