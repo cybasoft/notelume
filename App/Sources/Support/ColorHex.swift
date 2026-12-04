@@ -63,7 +63,8 @@ enum NoteAppearance {
     static let minimumAccentContrast: CGFloat = 4.5
 
     static func windowBackground(dark: Bool) -> NSColor {
-        NSColor.windowBackgroundColor.resolved(dark: dark)
+        // Dark windows use the lightest point of the theme gradient, the hardest place to read on.
+        dark ? AppTheme.glow : NSColor.windowBackgroundColor.resolved(dark: false)
     }
 
     /// The note color as an accent on a neutral window: nudged toward white (dark) or black (light)
@@ -93,5 +94,42 @@ enum NoteAppearance {
         if let c = NSColor(hex: textHex) { return c }
         if let bg = NSColor(hex: backgroundHex) { return bg.luminance > 0.55 ? NSColor(white: 0.1, alpha: 1) : .white }
         return .textColor
+    }
+}
+
+/// The dark theme of the main UI: a radial glow of deep indigo fading into near-black. Light appearance keeps system colors.
+enum AppTheme {
+    static let glow = NSColor(hex: "#1D1B2E")!   // 0%
+    static let base = NSColor(hex: "#0F1013")!   // 70%
+}
+
+/// Window background: the theme gradient in dark appearance, the system window color in light.
+struct ThemeBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark {
+            GeometryReader { proxy in
+                RadialGradient(
+                    stops: [
+                        .init(color: Color(nsColor: AppTheme.glow), location: 0),
+                        .init(color: Color(nsColor: AppTheme.base), location: 0.7),
+                    ],
+                    center: UnitPoint(x: 0.25, y: 0), startRadius: 0,
+                    endRadius: hypot(proxy.size.width, proxy.size.height))
+            }
+        } else {
+            Color(nsColor: .windowBackgroundColor)
+        }
+    }
+}
+
+/// A sidebar or list panel: a darker veil over the theme in dark appearance, the system panel color in light.
+struct ThemePanelBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    var depth: Double = 0.3
+
+    var body: some View {
+        if scheme == .dark { Color.black.opacity(depth) } else { Color(nsColor: .controlBackgroundColor) }
     }
 }

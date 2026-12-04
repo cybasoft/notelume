@@ -86,9 +86,11 @@ struct NoteEditorView: View {
         // Note windows have a transparent title bar: the header shares its row with the window buttons.
         .ignoresSafeArea(.container, edges: windowState == nil ? [] : .top)
         .background {
-            (background.map { Color(nsColor: $0) } ?? Color(nsColor: .windowBackgroundColor))
-                .opacity(opacity)
-                .ignoresSafeArea()
+            Group {
+                if let background { Color(nsColor: background) } else { ThemeBackground() }
+            }
+            .opacity(opacity)
+            .ignoresSafeArea()
         }
         .background {
             if windowState != nil {

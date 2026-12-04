@@ -101,7 +101,7 @@ struct NoteCard: View {
         .frame(maxWidth: .infinity, maxHeight: tiled ? .infinity : nil, alignment: .topLeading)
         .background {
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(tint.opacity(bg == nil ? 0 : (colorScheme == .dark ? 0.12 : 0.15)))

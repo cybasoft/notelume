@@ -70,6 +70,7 @@ struct LibraryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(ThemeBackground().ignoresSafeArea())
         .navigationTitle(title)
         .onChange(of: model.searchFocusTick) { _, _ in
             model.focusMode = false
@@ -157,6 +158,7 @@ struct LibraryView: View {
 
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         Button { openSettings() } label: {
             Label("Settings", systemImage: "gearshape")
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +167,7 @@ struct LibraryView: View {
         .foregroundStyle(.secondary)
         .padding(18)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(ThemePanelBackground(depth: 0.3))
     }
 
     private func sidebarRow(_ title: String, color: Color) -> some View {
@@ -250,15 +252,14 @@ struct LibraryView: View {
         }
         .padding(12)
         .frame(width: 300)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(ThemePanelBackground(depth: 0.15))
     }
 
     /// Cards rather than a `List`: a list's selection highlight draws a box around the colored cards.
-    /// Not lazy on purpose; a search returns at most 500 notes.
     private var noteList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 8) {
+                LazyVStack(spacing: 8) {
                     if !notesNeedingAttention.isEmpty {
                         Text("Needs Attention").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

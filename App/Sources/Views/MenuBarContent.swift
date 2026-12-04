@@ -46,13 +46,14 @@ struct MenuBarContent: View {
                         sectionsList
                         ScrollView { sectionsList }
                     }
-                    .frame(maxHeight: 440)
+                    .frame(maxHeight: 440, alignment: .top)
                 }
                 Divider()
                 footer
             }
         }
         .frame(width: 360)
+        .background(ThemeBackground())
         .onAppear {
             refreshRecentNotes()
             DispatchQueue.main.async { searchFocused = true }

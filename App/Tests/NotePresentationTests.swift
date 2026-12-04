@@ -289,6 +289,10 @@ import Testing
             }
         }
         #expect(NoteAppearance.accent(hex: nil, dark: true) == nil)
+        // The dark window is the theme's glow color, so a peach accent reads as AAA.
+        #expect(NoteAppearance.windowBackground(dark: true) == AppTheme.glow)
+        let peach = NoteAppearance.accent(hex: "#F8B878", dark: true)
+        #expect(NoteAppearance.grade(forContrast: peach?.contrast(with: AppTheme.glow) ?? 0) == "AAA")
         #expect(NoteAppearance.grade(forContrast: 8.4) == "AAA")
         #expect(NoteAppearance.grade(forContrast: 5) == "AA")
     }
