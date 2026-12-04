@@ -9,7 +9,7 @@ struct NoteLumeApp: App {
     var body: some Scene {
         Window("NoteLume", id: "library") {
             RootView(model: delegate.model)
-                .frame(minWidth: 720, minHeight: 440)
+                .frame(minWidth: 840, minHeight: 440)
         }
         .defaultSize(width: 980, height: 640)
         .commands {
@@ -22,7 +22,14 @@ struct NoteLumeApp: App {
                     .disabled(delegate.model.phase != .ready)
             }
             CommandGroup(after: .toolbar) {
-                Button("Toggle Visual / Source Editor") {
+                Button("Search Notes") { delegate.model.requestSearchFocus() }
+                    .keyboardShortcut("k")
+                Button(delegate.model.focusMode ? "Show Sidebars" : "Hide Sidebars") {
+                    delegate.model.focusMode.toggle()
+                }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(delegate.model.settings?.noteOpenMode != .library)
+                Button("Toggle Default Editor Mode for New Notes") {
                     if let s = delegate.model.settings { s.editorMode = s.editorMode == .visual ? .source : .visual }
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])

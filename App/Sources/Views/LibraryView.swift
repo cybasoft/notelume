@@ -6,9 +6,40 @@ struct LibraryView: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var deleting: String?
+    @State private var filter: LibraryFilter = .recent
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
+    @Environment(\.openSettings) private var openSettings
 
     private var editsInLibrary: Bool { model.settings?.noteOpenMode == .library }
 
+    /// Focus mode hides both sidebars so the note fills the window (only while editing in the app window).
+    private var showsFocusedEditor: Bool {
+        editsInLibrary && model.focusMode && model.selection != .trash && model.selection != .conflicts
+    }
+
+    private var showsCategories: Bool { !showsFocusedEditor }
+
+    enum LibraryFilter: String, CaseIterable {
+        case recent = "Recent", pinned = "Pinned", colored = "Colored", reminder = "Has reminder"
+    }
+
+    private var filteredHits: [SearchHit] {
+        Self.filterHits(model.hits, by: filter)
+    }
+
+    static func filterHits(_ hits: [SearchHit], by filter: LibraryFilter) -> [SearchHit] {
+        hits.filter { hit in
+            switch filter {
+            case .recent: true
+            case .pinned: hit.note.sticky
+            case .colored: hit.note.color != nil
+            case .reminder: hit.note.reminder != nil
+            }
+        }
+    }
+
+    /// The app-window list shows every note of the selected category; the grid adds the quick filters.
     private var sidebarHits: [SearchHit] {
         Self.stickyFirst(model.hits)
     }
@@ -28,12 +59,11 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        // A plain two-pane layout instead of NavigationSplitView: its restored/ideal sizing produced a
-        // layout far taller than the window, leaving the sidebar and list scrolled out of view.
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: editsInLibrary ? 180 : 220)
-            Divider()
+            if showsCategories {
+                sidebar.frame(width: 220)
+                Divider()
+            }
             VStack(spacing: 0) {
                 banners
                 content
@@ -41,9 +71,11 @@ struct LibraryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(title)
-        .toolbar { toolbar }
-        .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search notes")
-        .modifier(SearchFocus(tick: model.searchFocusTick))
+        .onChange(of: model.searchFocusTick) { _, _ in
+            model.focusMode = false
+            filter = .recent
+            searchFocused = true
+        }
         .onChange(of: model.hits.map(\.id), initial: true) { _, _ in
             if editsInLibrary, model.selectedNoteID == nil { model.selectNote(sidebarHits.first?.id) }
         }
@@ -62,31 +94,49 @@ struct LibraryView: View {
             Text("The notes themselves are kept.")
         }
     }
-
     // MARK: Sidebar
 
     private var sidebar: some View {
+        VStack(spacing: 0) {
+        HStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
+            Text("NoteLume").font(.headline)
+            Spacer()
+            if editsInLibrary {
+                Button { model.focusMode = true } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Hide sidebars to focus on the note")
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
         List(selection: $model.selection) {
-            Section("Library") {
-                Label("All Notes", systemImage: "note.text")
+            Section {
+                sidebarRow("All Notes", color: .purple)
                     .badge(model.allNoteCount)
                     .tag(SidebarItem.all)
-                Label("Sticky", systemImage: "pin")
+                sidebarRow("Sticky", color: .yellow)
                     .badge(model.stickyNoteCount)
                     .tag(SidebarItem.sticky)
-                Label("Reminders", systemImage: "bell")
+                sidebarRow("Reminders", color: .blue)
                     .badge(model.reminderStatus?.upcoming.count ?? 0)
                     .tag(SidebarItem.upcoming)
-                Label("Overdue", systemImage: "bell.badge")
+                sidebarRow("Overdue", color: .red)
                     .badge(model.reminderStatus?.overdue.count ?? 0)
                     .tag(SidebarItem.overdue)
+                sidebarRow("Trash", color: .gray)
+                    .badge(model.trashNoteCount)
+                    .tag(SidebarItem.trash)
             }
             Section("Tags") {
                 if model.labelCounts.isEmpty {
                     Text("No tags yet").foregroundStyle(.secondary).font(.callout)
                 }
-                ForEach(model.labelCounts) { lc in
-                    Label(lc.label, systemImage: "tag")
+                ForEach(Array(model.labelCounts.enumerated()), id: \.element.id) { index, lc in
+                    sidebarRow(lc.label, color: [.green, .orange, .purple, .blue, .pink, .yellow][index % 6])
                         .badge(lc.count)
                         .contextMenu {
                             Button("New Note in “\(lc.label)”") { model.createNote(labels: [lc.label]) }
@@ -103,12 +153,27 @@ struct LibraryView: View {
                         .badge(model.conflictCopyCount)
                         .tag(SidebarItem.conflicts)
                 }
-                Label("Trash", systemImage: "trash")
-                    .badge(model.trashNoteCount)
-                    .tag(SidebarItem.trash)
             }
+
         }
         .listStyle(.sidebar)
+        Button { openSettings() } label: {
+            Label("Settings", systemImage: "gearshape")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .padding(18)
+        }
+        .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    private func sidebarRow(_ title: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(color).frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            Text(title)
+        }
     }
 
     private var title: String {
@@ -131,38 +196,106 @@ struct LibraryView: View {
         case .conflicts: ConflictsView(model: model)
         default:
             if editsInLibrary {
-                HSplitView {
-                    List(selection: Binding(
-                        get: { model.selectedNoteID },
-                        set: { model.selectNote($0) })) {
-                        if !notesNeedingAttention.isEmpty {
-                            Section("Needs Attention") {
-                                ForEach(notesNeedingAttention, id: \.noteID) { session in
-                                    Label(session.document.displayTitle, systemImage: "exclamationmark.triangle")
-                                        .tag(session.noteID)
-                                }
-                            }
-                        }
-                        ForEach(sidebarHits) { hit in
-                            NoteCard(model: model, hit: hit, tiled: false,
-                                     showPreview: model.settings?.showPreviews ?? true,
-                                     inSidebar: true)
-                                .tag(hit.id)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                        }
+                HStack(spacing: 0) {
+                    if !model.focusMode {
+                        noteListColumn
+                        Divider()
                     }
-                    .listStyle(.sidebar)
-                    .frame(minWidth: 220, idealWidth: 260, maxWidth: 340)
-                    .frame(maxHeight: .infinity)
                     inlineEditor
                         .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .leading) {
+                            if model.focusMode {
+                                Button { model.focusMode = false } label: {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .frame(width: 14, height: 44)
+                                        .background(.regularMaterial, in: UnevenRoundedRectangle(
+                                            bottomTrailingRadius: 7, topTrailingRadius: 7))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Show sidebars")
+                                .accessibilityLabel("Show sidebars")
+                            }
+                        }
                 }
-            } else if model.hits.isEmpty {
-                emptyState
             } else {
-                NoteCollectionView(model: model, hits: model.hits)
+                VStack(alignment: .leading, spacing: 0) {
+                    libraryHeader
+                    filterBar.padding(.horizontal, 20).padding(.bottom, 8)
+                    if filteredHits.isEmpty { emptyState.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    else { NoteCollectionView(model: model, hits: filteredHits) }
+                }
             }
         }
+    }
+
+    /// Search, filters and the notes of the selected category, beside the editor in the app window.
+    private var noteListColumn: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button { model.createNote() } label: {
+                    Text("New Note").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .help(newNoteHelp)
+                Button { model.setNoteOpenMode(.windows, openSelectedWindow: false) } label: {
+                    Image(systemName: "square.grid.2x2")
+                }
+                .controlSize(.large)
+                .help("Back to the library grid")
+                .accessibilityLabel("Back to the library grid")
+            }
+            searchField
+            noteList
+        }
+        .padding(12)
+        .frame(width: 300)
+        .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    /// Cards rather than a `List`: a list's selection highlight draws a box around the colored cards.
+    /// Not lazy on purpose; a search returns at most 500 notes.
+    private var noteList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 8) {
+                    if !notesNeedingAttention.isEmpty {
+                        Text("Needs Attention").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(notesNeedingAttention, id: \.noteID) { session in
+                            Button { model.selectNote(session.noteID) } label: {
+                                Label(session.document.displayTitle, systemImage: "exclamationmark.triangle")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    ForEach(sidebarHits) { hit in
+                        NoteCard(model: model, hit: hit, tiled: false,
+                                 showPreview: model.settings?.showPreviews ?? true,
+                                 inSidebar: true)
+                            .id(hit.id)
+                            .simultaneousGesture(TapGesture().onEnded { listFocused = true })
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.downArrow) { moveSelection(by: 1, proxy: proxy) }
+            .onKeyPress(.upArrow) { moveSelection(by: -1, proxy: proxy) }
+        }
+    }
+
+    private func moveSelection(by step: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !sidebarHits.isEmpty else { return .ignored }
+        let current = sidebarHits.firstIndex { $0.id == model.selectedNoteID } ?? (step > 0 ? -1 : sidebarHits.count)
+        let next = min(max(current + step, 0), sidebarHits.count - 1)
+        let id = sidebarHits[next].id
+        model.selectNote(id)
+        proxy.scrollTo(id)
+        return .handled
     }
 
     @ViewBuilder private var inlineEditor: some View {
@@ -189,6 +322,8 @@ struct LibraryView: View {
     @ViewBuilder private var emptyState: some View {
         if !model.searchText.isEmpty {
             ContentUnavailableView.search(text: model.searchText)
+        } else if !editsInLibrary && filter != .recent {
+            ContentUnavailableView("No matching notes", systemImage: "line.3.horizontal.decrease.circle")
         } else {
             ContentUnavailableView {
                 Label("No notes here", systemImage: "note.text")
@@ -239,31 +374,52 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Toolbar
-
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if let settings = model.settings {
-            ToolbarItemGroup {
-                if !editsInLibrary {
-                    Picker("Layout", selection: Binding(get: { settings.layout }, set: { settings.layout = $0 })) {
-                        Label("Stacked", systemImage: "list.bullet.rectangle").tag(CollectionLayout.stacked)
-                        Label("Tiled", systemImage: "square.grid.2x2").tag(CollectionLayout.tiled)
-                    }
-                    .pickerStyle(.segmented)
-                    .help("Stacked cards or a tiled grid")
+    private var searchField: some View {
+        TextField("Search notes", text: $model.searchText)
+            .textFieldStyle(.roundedBorder)
+            .focused($searchFocused)
+            .overlay(alignment: .trailing) {
+                if model.searchText.isEmpty && !searchFocused {
+                    Text("⌘K").font(.caption2).foregroundStyle(.tertiary)
+                        .padding(.trailing, 8).allowsHitTesting(false)
                 }
+            }
+            .accessibilityLabel("Search notes")
+    }
 
-                Button {
-                    settings.editorMode = settings.editorMode == .visual ? .source : .visual
-                } label: {
-                    Image(systemName: settings.editorMode == .visual ? "eye" : "chevron.left.forwardslash.chevron.right")
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(LibraryFilter.allCases, id: \.self) { item in
+                    Button(item.rawValue) { filter = item }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(filter == item ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.07), in: Capsule())
                 }
-                .help(settings.editorMode == .visual ? "Editor: visual. Click for raw Markdown source." : "Editor: source. Click for visual editing.")
-
-                Button { model.createNote() } label: { Image(systemName: "square.and.pencil") }
-                    .help(newNoteHelp)
             }
         }
+    }
+
+    private var libraryHeader: some View {
+        HStack(spacing: 10) {
+            Text(title).font(.title2.bold())
+            Text("\(filteredHits.count)").font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            searchField.frame(maxWidth: 240)
+            if let settings = model.settings {
+                Picker("Layout", selection: Binding(get: { settings.layout }, set: { settings.layout = $0 })) {
+                    Text("List").tag(CollectionLayout.stacked)
+                    Text("Grid").tag(CollectionLayout.tiled)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 100)
+                Button("App Window") { model.setNoteOpenMode(.library) }
+            }
+            Button("New Note") { filter = .recent; model.createNote() }
+                .buttonStyle(.borderedProminent)
+                .help(newNoteHelp)
+        }
+        .padding(20)
     }
 }
 
@@ -282,22 +438,5 @@ struct Banner<Actions: View>: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(tint.opacity(0.12))
-    }
-}
-
-/// Focuses the toolbar search field when the global search shortcut fires (macOS 15+;
-/// on macOS 14 the shortcut still brings the library forward).
-private struct SearchFocus: ViewModifier {
-    let tick: Int
-    @FocusState private var focused: Bool
-
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content
-                .searchFocused($focused)
-                .onChange(of: tick) { _, _ in focused = true }
-        } else {
-            content
-        }
     }
 }

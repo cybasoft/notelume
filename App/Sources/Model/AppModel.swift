@@ -43,6 +43,8 @@ final class AppModel {
     let spotlight = SpotlightIndexer()
     weak var windows: NoteWindowManager?
     private(set) var isTerminating = false
+    /// Hides the library sidebars so the open note fills the app window.
+    var focusMode = false
     /// Set by the library window so hotkeys and the menubar can bring it forward.
     var openLibrary: (() -> Void)?
     /// Incremented to ask the library window to focus its search field.
@@ -79,28 +81,33 @@ final class AppModel {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 .appendingPathComponent("NoteLume", isDirectory: true)
             let store = try NoteStore(notesDirectory: directory, supportDirectory: support)
-            self.store = store
-            folderURL = directory
-            settings = DeviceSettings(index: store.index)
-            reminders = ReminderCoordinator(index: store.index, scheduler: scheduler)
-            phase = .ready
-
-            let stream = await store.events()
-            eventTask = Task { [weak self] in
-                for await event in stream { await self?.handle(event) }
-            }
-            await store.start()
-            refresh()
-            await refreshTrashCount()
-            initialIndexLoaded = true
-            recoveryCandidates = await store.recoveryCandidates()
-            await reconcileReminders()
-            windows?.restoreStickyWindows()
-            applyActivationPolicy()
-            spotlight.reindexAll(from: store.index, enabled: settings?.spotlightEnabled ?? false)
+            await attach(store, notesDirectory: directory)
         } catch {
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Makes `store` the model's notes store (split from `start` so tests can use a temporary one).
+    func attach(_ store: NoteStore, notesDirectory directory: URL) async {
+        self.store = store
+        folderURL = directory
+        settings = DeviceSettings(index: store.index)
+        reminders = ReminderCoordinator(index: store.index, scheduler: scheduler)
+        phase = .ready
+
+        let stream = await store.events()
+        eventTask = Task { [weak self] in
+            for await event in stream { await self?.handle(event) }
+        }
+        await store.start()
+        refresh()
+        await refreshTrashCount()
+        initialIndexLoaded = true
+        recoveryCandidates = await store.recoveryCandidates()
+        await reconcileReminders()
+        windows?.restoreStickyWindows()
+        applyActivationPolicy()
+        spotlight.reindexAll(from: store.index, enabled: settings?.spotlightEnabled ?? false)
     }
 
     // MARK: Events
@@ -226,7 +233,7 @@ final class AppModel {
         }
     }
 
-    func setNoteOpenMode(_ mode: NoteOpenMode) {
+    func setNoteOpenMode(_ mode: NoteOpenMode, openSelectedWindow: Bool = true) {
         guard let settings, settings.noteOpenMode != mode else { return }
         settings.noteOpenMode = mode
         if mode == .library {
@@ -236,8 +243,8 @@ final class AppModel {
             NSApp.activate(ignoringOtherApps: true)
         } else {
             Task { await flushAll() }
-            if let selectedNoteID { windows?.show(selectedNoteID) }
-            windows?.restoreStickyWindows()
+            if openSelectedWindow, let selectedNoteID { windows?.show(selectedNoteID) }
+            if openSelectedWindow { windows?.restoreStickyWindows() }
         }
     }
 

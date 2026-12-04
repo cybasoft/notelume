@@ -6,7 +6,7 @@ import NoteLumeCore
 enum EditorMode: String, CaseIterable, Identifiable {
     case visual, source
     var id: String { rawValue }
-    var title: String { self == .visual ? "Visual (live Markdown)" : "Source (raw Markdown)" }
+    var title: String { self == .visual ? "Preview (rendered Markdown)" : "Edit (raw Markdown)" }
 }
 
 enum CollectionLayout: String, CaseIterable, Identifiable {
@@ -19,6 +19,19 @@ enum NoteOpenMode: String, CaseIterable, Identifiable {
     case windows, library
     var id: String { rawValue }
     var title: String { self == .windows ? "Separate windows" : "App window" }
+}
+
+/// How much of a note's color a window shows: none, only as accents on a neutral window, or as the whole background.
+enum NoteColorMode: String, CaseIterable, Identifiable {
+    case off, accent, full
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .accent: "Accent"
+        case .full: "Full"
+        }
+    }
 }
 
 @MainActor
@@ -86,6 +99,9 @@ final class DeviceSettings {
 
     var editorMode: EditorMode { didSet { save("editorMode", editorMode.rawValue) } }
     var noteOpenMode: NoteOpenMode { didSet { save("noteOpenMode", noteOpenMode.rawValue) } }
+    /// The app window defaults to Accent; stickies and other note windows default to Full.
+    var appWindowColorMode: NoteColorMode { didSet { save("appWindowColorMode", appWindowColorMode.rawValue) } }
+    var noteWindowColorMode: NoteColorMode { didSet { save("noteWindowColorMode", noteWindowColorMode.rawValue) } }
     var defaultNoteColor: String? { didSet { save("defaultNoteColor", defaultNoteColor ?? "") } }
     var defaultTextColor: String? { didSet { save("defaultTextColor", defaultTextColor ?? "") } }
     var codeFontFamily: String { didSet { save("codeFontFamily", codeFontFamily) } }
@@ -108,12 +124,14 @@ final class DeviceSettings {
         func get(_ k: String) -> String? { (try? index.setting(k)) ?? nil }
         editorMode = EditorMode(rawValue: get("editorMode") ?? "") ?? .visual
         noteOpenMode = NoteOpenMode(rawValue: get("noteOpenMode") ?? "") ?? .windows
+        appWindowColorMode = NoteColorMode(rawValue: get("appWindowColorMode") ?? "") ?? .accent
+        noteWindowColorMode = NoteColorMode(rawValue: get("noteWindowColorMode") ?? "") ?? .full
         defaultNoteColor = get("defaultNoteColor").flatMap { $0.isEmpty ? nil : $0 }
         defaultTextColor = get("defaultTextColor").flatMap { $0.isEmpty ? nil : $0 }
         codeFontFamily = get("codeFontFamily") ?? ""
         let fontSize = Double(get("codeFontSize") ?? "13") ?? 13
         codeFontSize = fontSize.isFinite ? min(24, max(10, fontSize)) : 13
-        layout = CollectionLayout(rawValue: get("layout") ?? "") ?? .stacked
+        layout = CollectionLayout(rawValue: get("layout") ?? "") ?? .tiled
         tileSize = Double(get("tileSize") ?? "") ?? 200
         showPreviews = (get("showPreviews") ?? "1") == "1"
         stickyAlwaysOnTop = (get("stickyAlwaysOnTop") ?? "1") == "1"

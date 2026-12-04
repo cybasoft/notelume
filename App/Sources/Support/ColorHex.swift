@@ -25,13 +25,65 @@ extension NSColor {
         let c = usingColorSpace(.sRGB) ?? self
         return 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
     }
+
+    /// Black or white, whichever reads better on this color.
+    var readableForeground: NSColor {
+        NSColor.black.contrast(with: self) >= NSColor.white.contrast(with: self) ? .black : .white
+    }
+
+    /// WCAG relative luminance.
+    var relativeLuminance: CGFloat {
+        let c = usingColorSpace(.sRGB) ?? self
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+    }
+
+    /// WCAG contrast ratio, 1…21.
+    func contrast(with other: NSColor) -> CGFloat {
+        let a = relativeLuminance, b = other.relativeLuminance
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// This dynamic color resolved for a light or dark appearance.
+    func resolved(dark: Bool) -> NSColor {
+        var result = self
+        (NSAppearance(named: dark ? .darkAqua : .aqua) ?? NSAppearance.current).performAsCurrentDrawingAppearance {
+            result = self.usingColorSpace(.sRGB) ?? self
+        }
+        return result
+    }
 }
 
 enum NoteAppearance {
     static let presets: [(name: String, hex: String)] = [
-        ("Yellow", "#F5D76E"), ("Orange", "#F8B878"), ("Pink", "#F4A6C0"), ("Purple", "#C3A6F0"),
-        ("Blue", "#9CC9F5"), ("Green", "#A8E0A0"), ("Gray", "#D5D8DC"),
+        ("Orange", "#F8B878"), ("Red", "#F28B82"), ("Yellow", "#F5D76E"), ("Pink", "#F4A6C0"),
+        ("Purple", "#C3A6F0"), ("Blue", "#9CC9F5"), ("Green", "#A8E0A0"), ("Gray", "#D5D8DC"),
     ]
+
+    static let minimumAccentContrast: CGFloat = 4.5
+
+    static func windowBackground(dark: Bool) -> NSColor {
+        NSColor.windowBackgroundColor.resolved(dark: dark)
+    }
+
+    /// The note color as an accent on a neutral window: nudged toward white (dark) or black (light)
+    /// until it reaches AA contrast, so every swatch stays readable.
+    static func accent(hex: String?, dark: Bool) -> NSColor? {
+        guard let base = NSColor(hex: hex) else { return nil }
+        let background = windowBackground(dark: dark)
+        let target: NSColor = dark ? .white : .black
+        var color = base
+        var amount: CGFloat = 0
+        while color.contrast(with: background) < minimumAccentContrast, amount < 1 {
+            amount += 0.05
+            color = base.blended(withFraction: amount, of: target) ?? base
+        }
+        return color
+    }
+
+    static func grade(forContrast ratio: CGFloat) -> String {
+        ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA large" : "Low"
+    }
 
     static func background(hex: String?) -> NSColor? { NSColor(hex: hex) }
 

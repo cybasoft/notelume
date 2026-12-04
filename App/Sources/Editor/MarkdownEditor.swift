@@ -8,6 +8,82 @@ extension NSAttributedString.Key {
     static let qnForegroundRole = NSAttributedString.Key("notelume.foregroundRole")
 }
 
+@MainActor
+final class MarkdownEditorController {
+    enum Action {
+        case heading(Int), bold, italic, strike, code, link, list, task, table, quote
+    }
+
+    weak var textView: MarkdownTextView?
+
+    func reveal(_ location: Int) {
+        guard let textView, location <= (textView.string as NSString).length else { return }
+        textView.window?.makeFirstResponder(textView)
+        let range = NSRange(location: location, length: 0)
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+    }
+
+    func perform(_ action: Action) {
+        guard let textView else { return }
+        let text = textView.string
+        let selection = textView.selectedRange()
+        let edit: TextEdit
+        switch action {
+        case .bold, .italic, .strike, .code:
+            let marker: String
+            switch action {
+            case .bold: marker = "**"
+            case .italic: marker = "*"
+            case .strike: marker = "~~"
+            default: marker = "`"
+            }
+            edit = MarkdownEditing.toggleWrap(in: text, selection: selection, marker: marker)
+        case .link:
+            let selected = (text as NSString).substring(with: selection)
+            let label = selected.isEmpty ? "link text" : selected
+            let replacement = "[\(label)](https://)"
+            edit = TextEdit(range: selection, replacement: replacement,
+                            selection: NSRange(location: selection.location + label.utf16.count + 3, length: 8))
+        case .heading(let level):
+            let ns = text as NSString
+            let line = ns.lineRange(for: NSRange(location: selection.location, length: 0))
+            let content = ns.substring(with: line) as NSString
+            var prefixLength = 0
+            while prefixLength < content.length, content.character(at: prefixLength) == 0x23 { prefixLength += 1 }
+            if prefixLength > 0, prefixLength < content.length, content.character(at: prefixLength) == 0x20 {
+                prefixLength += 1
+            } else {
+                prefixLength = 0
+            }
+            let prefix = String(repeating: "#", count: level) + " "
+            let start = max(line.location + prefix.utf16.count,
+                            selection.location + prefix.utf16.count - prefixLength)
+            let end = max(start, NSMaxRange(selection) + prefix.utf16.count - prefixLength)
+            edit = TextEdit(range: NSRange(location: line.location, length: prefixLength),
+                            replacement: prefix,
+                            selection: NSRange(location: start, length: end - start))
+        case .list, .task, .quote:
+            let ns = text as NSString
+            let line = ns.lineRange(for: NSRange(location: selection.location, length: 0))
+            let prefix: String
+            switch action {
+            case .list: prefix = "- "
+            case .task: prefix = "- [ ] "
+            default: prefix = "> "
+            }
+            edit = TextEdit(range: NSRange(location: line.location, length: 0), replacement: prefix,
+                            selection: NSRange(location: selection.location + prefix.utf16.count, length: selection.length))
+        case .table:
+            let replacement = "| Header | Header |\n| --- | --- |\n| Cell | Cell |"
+            edit = TextEdit(range: selection, replacement: replacement,
+                            selection: NSRange(location: selection.location + replacement.utf16.count, length: 0))
+        }
+        textView.window?.makeFirstResponder(textView)
+        textView.apply(edit)
+    }
+}
+
 /// Live-Markdown editor.
 ///
 /// The text storage always holds the raw Markdown body (frontmatter is never
@@ -24,6 +100,10 @@ struct MarkdownEditor: NSViewRepresentable {
     let notesDirectory: URL?
     let searchQuery: String
     let searchRequest: Int
+    var isPreview = false  // read-only rendered pane (split view); always hides Markdown syntax
+    /// Note accent used for syntax marks, H1, links and code strings (Accent color mode); nil keeps system colors.
+    var accent: NSColor? = nil
+    var controller: MarkdownEditorController? = nil
     let onChange: (String) -> Void
     let onAddTags: ([String]) -> Int
     let onTagsAdded: (Int) -> Void
@@ -49,6 +129,7 @@ struct MarkdownEditor: NSViewRepresentable {
 
         let tv = MarkdownTextView(frame: .zero, textContainer: container)
         tv.isRichText = true  // attributes are decoration only; paste is forced to plain text
+        tv.isEditable = !isPreview
         tv.importsGraphics = false
         tv.allowsUndo = true
         tv.drawsBackground = false
@@ -67,6 +148,7 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.delegate = context.coordinator
         layout.delegate = context.coordinator
         tv.coordinator = context.coordinator
+        controller?.textView = tv
 
         let scroll = NSScrollView()
         scroll.documentView = tv
@@ -91,6 +173,10 @@ struct MarkdownEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        if let textView = scroll.documentView as? MarkdownTextView {
+            textView.isEditable = !isPreview
+            controller?.textView = textView
+        }
         context.coordinator.parent = self
         context.coordinator.sync(text: text, revision: revision)
     }
@@ -109,6 +195,8 @@ struct MarkdownEditor: NSViewRepresentable {
         weak var textView: MarkdownTextView?
         private var appliedRevision = -1
         private var appliedMode: EditorMode?
+        private var appliedPreview = false
+        private var appliedAccent: NSColor?
         private var appliedColor: NSColor?
         private var appliedCodeFont: NSFont?
         private var isProgrammatic = false
@@ -201,7 +289,7 @@ struct MarkdownEditor: NSViewRepresentable {
         /// SwiftUI pushed new state: external text, mode or color changes.
         func sync(text: String, revision: Int) {
             guard let tv = textView else { return }
-            if revision != appliedRevision {
+            if revision != appliedRevision || (parent.isPreview && text != tv.string) {
                 let selection = tv.selectedRange()
                 isProgrammatic = true
                 tv.string = text
@@ -212,8 +300,8 @@ struct MarkdownEditor: NSViewRepresentable {
                 restyle(force: true)
                 return
             }
-            let modeChanged = appliedMode != parent.mode
-            if modeChanged || appliedCodeFont != parent.codeFont {
+            let modeChanged = appliedMode != parent.mode || appliedPreview != parent.isPreview
+            if modeChanged || appliedCodeFont != parent.codeFont || appliedAccent != parent.accent {
                 restyle(force: true)
                 if modeChanged { notifyRawModeChange() }
             } else if appliedColor != parent.textColor {
@@ -457,7 +545,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 let color: NSColor
                 switch role {
                 case .body: color = parent.textColor
-                case .token(let kind): color = Self.tokenColor(kind, isDark: isDark)
+                case .token(let kind): color = codeColor(kind, isDark: isDark)
                 case .fixed: return
                 }
                 if attributes[.foregroundColor] as? NSColor != color {
@@ -494,6 +582,8 @@ struct MarkdownEditor: NSViewRepresentable {
                 cachedText = text
             }
             appliedMode = parent.mode
+            appliedPreview = parent.isPreview
+            appliedAccent = parent.accent
             appliedColor = parent.textColor
             appliedCodeFont = parent.codeFont
 
@@ -510,7 +600,7 @@ struct MarkdownEditor: NSViewRepresentable {
                         NSMaxRange(rows.last!.range), NSMaxRange(group.divider?.range ?? rows[0].range))
                     guard end <= ns.length else { continue }
                     let block = NSRange(location: group.header.range.location, length: end - group.header.range.location)
-                    if MarkdownEditing.selection(sel, touches: ns.lineRange(for: block)) { continue }
+                    if !parent.isPreview && MarkdownEditing.selection(sel, touches: ns.lineRange(for: block)) { continue }
                     for row in rows { renderedTableSpans.insert(row.range.location) }
                 }
             }
@@ -536,9 +626,19 @@ struct MarkdownEditor: NSViewRepresentable {
                     }
                     if visual && !rawCode {
                         let lines = ns.lineRange(for: span.range)
-                        let touching = MarkdownEditing.selection(sel, touches: lines)
+                        let touching = !parent.isPreview && MarkdownEditing.selection(sel, touches: lines)
                         if touching {
-                            setColor(.tertiaryLabelColor, in: storage, range: r)
+                            setColor(syntaxColor, in: storage, range: r)
+                        } else if parent.isPreview && !rawCode && {
+                            switch span.kind {
+                            case .heading, .strong, .emphasis, .strikethrough, .inlineCode, .link:
+                                return true
+                            default:
+                                return false
+                            }
+                        }() {
+                            storage.addAttribute(.qnHidden, value: true, range: r)
+                            newHidden.append(r)
                         } else if case .heading = span.kind {
                             storage.addAttribute(.qnHidden, value: true, range: r)
                             newHidden.append(r)
@@ -546,7 +646,7 @@ struct MarkdownEditor: NSViewRepresentable {
                             setColor(.clear, in: storage, range: r)
                         }
                     } else {
-                        setColor(.tertiaryLabelColor, in: storage, range: r)
+                        setColor(syntaxColor, in: storage, range: r)
                     }
                 }
                 if visual, case .thematicBreak = span.kind, span.range.length > 0 {
@@ -555,7 +655,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
                 if visual, case .image = span.kind, localImage(for: span) != nil {
                     let line = ns.lineRange(for: span.range)
-                    let touching = MarkdownEditing.selection(sel, touches: line)
+                    let touching = !parent.isPreview && MarkdownEditing.selection(sel, touches: line)
                     if !touching {
                         storage.addAttribute(.qnHidden, value: true, range: span.range)
                         newHidden.append(span.range)
@@ -598,7 +698,7 @@ struct MarkdownEditor: NSViewRepresentable {
         ) {
             let r = span.range
             guard NSMaxRange(r) <= storage.length, r.length > 0 else { return }
-            let accent = NSColor.controlAccentColor
+            let accent = parent.accent ?? NSColor.controlAccentColor
             let baseSize = (base[.font] as? NSFont)?.pointSize ?? 14
 
             switch span.kind {
@@ -608,7 +708,8 @@ struct MarkdownEditor: NSViewRepresentable {
                 setFont(storage, r) {
                     NSFontManager.shared.convert($0.withSize(size), toHaveTrait: .boldFontMask)
                 }
-                if !visual { setColor(accent, in: storage, range: r) }
+                if !visual && parent.accent == nil { setColor(accent, in: storage, range: r) }
+                if visual && level == 1 && parent.accent != nil { setColor(accent, in: storage, range: r) }
             case .strong:
                 setFont(storage, r) { NSFontManager.shared.convert($0, toHaveTrait: .boldFontMask) }
             case .emphasis:
@@ -668,7 +769,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
                 let isDark = parent.textColor.luminance > 0.5
                 for token in tokens where NSMaxRange(token.range) <= storage.length {
-                    let color = Self.tokenColor(token.kind, isDark: isDark)
+                    let color = codeColor(token.kind, isDark: isDark)
                     setColor(color, role: .token(token.kind), in: storage, range: token.range)
                 }
             case .link(let dest):
@@ -741,9 +842,9 @@ struct MarkdownEditor: NSViewRepresentable {
                         range: r)
                 }
             case .tableDivider:
-                setColor(.tertiaryLabelColor, in: storage, range: r)
+                setColor(syntaxColor, in: storage, range: r)
             case .thematicBreak:
-                setColor(.tertiaryLabelColor, in: storage, range: r)
+                setColor(syntaxColor, in: storage, range: r)
             }
         }
 
@@ -888,6 +989,16 @@ struct MarkdownEditor: NSViewRepresentable {
                 let font = (value as? NSFont) ?? NSFont.systemFont(ofSize: 14)
                 storage.addAttribute(.font, value: transform(font), range: sub)
             }
+        }
+
+        private func codeColor(_ kind: CodeToken.Kind, isDark: Bool) -> NSColor {
+            if kind == .string, let accent = parent.accent { return accent }
+            return Self.tokenColor(kind, isDark: isDark)
+        }
+
+        /// Syntax marks (`#`, `**`, fences…) take the note accent when there is one.
+        private var syntaxColor: NSColor {
+            parent.accent?.withAlphaComponent(0.85) ?? NSColor.tertiaryLabelColor
         }
 
         private static func tokenColor(_ kind: CodeToken.Kind, isDark: Bool) -> NSColor {
@@ -1038,6 +1149,7 @@ final class MarkdownTextView: NSTextView {
                 addSubview(button)
             }
             button.frame = frame
+            button.isEnabled = !coordinator.parent.isPreview
             button.state = checked ? .on : .off
             let line = text.lineRange(for: span.range)
             let label = text.substring(with: NSRange(location: NSMaxRange(span.range), length: NSMaxRange(line) - NSMaxRange(span.range)))
@@ -1256,7 +1368,8 @@ final class MarkdownTextView: NSTextView {
         for span in coordinator.imageSpans where NSMaxRange(span.range) <= ns.length {
             guard let image = coordinator.localImage(for: span) else { continue }
             let line = ns.lineRange(for: span.range)
-            guard !MarkdownEditing.selection(selectedRange(), touches: line) else { continue }
+            guard coordinator.parent.isPreview
+                || !MarkdownEditing.selection(selectedRange(), touches: line) else { continue }
             let glyphs = layoutManager.glyphRange(
                 forCharacterRange: line, actualCharacterRange: nil)
             var lineRect: NSRect?
@@ -1304,7 +1417,7 @@ final class MarkdownTextView: NSTextView {
             }
             cachedQuoteBars = bars
         }
-        NSColor.controlAccentColor.withAlphaComponent(0.9).setFill()
+        (coordinator.parent.accent ?? NSColor.controlAccentColor).withAlphaComponent(0.9).setFill()
         for rect in cachedQuoteBars ?? [] where rect.intersects(dirtyRect) {
             NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
         }

@@ -12,6 +12,7 @@ struct NoteEditorView: View {
     @State private var showLabels = false
     @State private var showAppearance = false
     @State private var showReminder = false
+    @State private var showReminderHeader = false
     @State private var showReminderDatePicker = false
     @State private var showHistory = false
     @State private var showFindBar = false
@@ -25,24 +26,165 @@ struct NoteEditorView: View {
     @State private var typingTask: Task<Void, Never>?
     @State private var toast: EditorToast?
     @State private var toastTask: Task<Void, Never>?
+    @State private var editorController = MarkdownEditorController()
+    @State private var presentation: EditorPresentation
     @FocusState private var titleFocused: Bool
     @FocusState private var findFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemScheme
+
+    init(
+        session: NoteEditSession, model: AppModel, windowState: NoteWindowState? = nil,
+        initialPresentation: EditorPresentation? = nil,
+        setAlwaysOnTop: @escaping (Bool) -> Void = { _ in }
+    ) {
+        self.session = session
+        self.model = model
+        self.windowState = windowState
+        self.setAlwaysOnTop = setAlwaysOnTop
+        _presentation = State(
+            initialValue: initialPresentation ?? (session.document.metadata.markdown ? .preview : .edit))
+    }
 
     private var meta: NoteMetadata { session.document.metadata }
-    private var background: NSColor? { NSColor(hex: meta.color) }
-    private var textColor: NSColor {
-        NoteAppearance.text(textHex: meta.textColor, backgroundHex: meta.color)
+
+    /// Where this editor is shown decides how much of the note's color it uses.
+    private var colorMode: NoteColorMode {
+        windowState == nil
+            ? (model.settings?.appWindowColorMode ?? .accent)
+            : (model.settings?.noteWindowColorMode ?? .full)
     }
-    private var opacity: Double { meta.opacity ?? 1 }
-    private var mode: EditorMode { meta.markdown ? .visual : .source }
+    private var background: NSColor? { colorMode == .full ? NSColor(hex: meta.color) : nil }
+    private var textColor: NSColor {
+        colorMode == .full
+            ? NoteAppearance.text(textHex: meta.textColor, backgroundHex: meta.color) : .textColor
+    }
+    private var opacity: Double { colorMode == .full ? (meta.opacity ?? 1) : 1 }
+    /// The note color as an accent on a neutral window (Accent mode only, and only if the note has a color).
+    private var accent: NSColor? {
+        colorMode == .accent ? NoteAppearance.accent(hex: meta.color, dark: systemScheme == .dark) : nil
+    }
+
+    /// Edit shows the raw Markdown, Preview the rendered note (still editable), Split both side by side.
+    enum EditorPresentation: String, CaseIterable {
+        case edit = "Edit", split = "Split", preview = "Preview"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             banners
-            labelBar
-            titleField
+            headerBar
+            tagBar
+            formattingToolbar
             if showFindBar { findBar }
+            editorSurface
+            pasteNoticeView
+            toastView
+            bottomToolbar
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Note windows have a transparent title bar: the header shares its row with the window buttons.
+        .ignoresSafeArea(.container, edges: windowState == nil ? [] : .top)
+        .background {
+            (background.map { Color(nsColor: $0) } ?? Color(nsColor: .windowBackgroundColor))
+                .opacity(opacity)
+                .ignoresSafeArea()
+        }
+        .background {
+            if windowState != nil {
+                WindowTitle(title: session.document.displayTitle).allowsHitTesting(false)
+            }
+        }
+        .onChange(of: titleFocused) { _, focused in
+            if focused { editingTitle = true } else if meta.title == nil { editingTitle = false }
+        }
+        .onChange(of: presentation) { _, value in
+            // Split is a temporary view; only Edit and Preview are remembered with the note.
+            switch value {
+            case .edit: session.updateMetadata { $0.markdown = false }
+            case .preview: session.updateMetadata { $0.markdown = true }
+            case .split: break
+            }
+        }
+        .environment(
+            \.colorScheme,
+            background == nil
+                ? (NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? .dark : .light)
+                : (background!.luminance > 0.55 ? .light : .dark)
+        )
+        .sheet(isPresented: $showHistory) { HistoryView(model: model, session: session) }
+        .onDisappear {
+            typingTask?.cancel()
+            toastTask?.cancel()
+        }
+    }
+
+    // MARK: Header
+
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            if let accent {
+                Circle().fill(Color(nsColor: accent)).frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
+            }
+            titleField
+            PresentationTabs(
+                selection: $presentation,
+                selectedFill: accent.map { Color(nsColor: $0) } ?? Color(nsColor: textColor).opacity(0.18),
+                selectedText: accent.map { Color(nsColor: $0.readableForeground) } ?? Color(nsColor: textColor),
+                text: Color(nsColor: textColor))
+        }
+        .padding(.leading, windowState == nil ? 16 : 76)
+        .padding(.trailing, 16).padding(.top, windowState == nil ? 8 : 6).padding(.bottom, 6)
+        .background(accent.map { Color(nsColor: $0).opacity(0.14) } ?? .clear)
+        .overlay(alignment: .bottom) {
+            if let accent { Color(nsColor: accent).opacity(0.3).frame(height: 1) }
+        }
+    }
+
+    private var tagBar: some View {
+        HStack(spacing: 8) {
+            labelBar
+            if let reminder = meta.reminder {
+                let chipColor = reminder < Date() ? Color.red : (accent.map { Color(nsColor: $0) } ?? Color(nsColor: textColor))
+                Button { showReminderHeader = true } label: {
+                    Label(reminderText(reminder), systemImage: "bell.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.plain)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .overlay(Capsule().strokeBorder(chipColor.opacity(0.75)))
+                .foregroundStyle(chipColor)
+                .fixedSize()
+                .help("Reminder: \(reminder.formatted(date: .complete, time: .shortened))")
+                .popover(isPresented: $showReminderHeader, arrowEdge: .bottom) { reminderPopover }
+                .padding(.trailing, 16)
+            }
+        }
+    }
+
+    @ViewBuilder private var editorSurface: some View {
+        switch presentation {
+        case .edit:
+            editor(mode: .source, readOnly: false, primary: true)
+                .padding(.horizontal, 4)
+        case .preview:
+            editor(mode: .visual, readOnly: false, primary: true)
+                .padding(.horizontal, 4)
+        case .split:
+            HStack(spacing: 10) {
+                editor(mode: .source, readOnly: false, primary: true)
+                    .background(Color(nsColor: textColor).opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                editor(mode: .visual, readOnly: true, primary: false)
+                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .padding(.horizontal, 16).padding(.bottom, 10)
+        }
+    }
+
+    private func editor(mode: EditorMode, readOnly: Bool, primary: Bool) -> some View {
             MarkdownEditor(
                 text: session.document.body,
                 revision: session.revision,
@@ -55,6 +197,9 @@ struct NoteEditorView: View {
                 notesDirectory: model.store?.notesDirectory,
                 searchQuery: showFindBar ? findQuery : "",
                 searchRequest: findRequest,
+                isPreview: readOnly,
+                accent: accent,
+                controller: primary ? editorController : nil,
                 onChange: {
                     session.setBody($0)
                     pasteNotice = nil
@@ -68,7 +213,7 @@ struct NoteEditorView: View {
                 },
                 onAddTags: addTags,
                 onTagsAdded: { showToast("\($0) tags added") },
-                onRawModeChange: { isRawViewActive = $0 },
+                onRawModeChange: { if primary { isRawViewActive = $0 } },
                 onCopy: { showToast("Copied") },
                 onPasteNotice: { pasteNotice = $0 },
                 onPasteImage: { data, complete in
@@ -106,90 +251,109 @@ struct NoteEditorView: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            pasteNoticeView
-            toastView
-            bottomToolbar
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            (background.map { Color(nsColor: $0) } ?? Color(nsColor: .windowBackgroundColor))
-                .opacity(opacity)
-                .ignoresSafeArea()
-        }
-        .background {
-            if windowState != nil {
-                WindowTitle(title: session.document.displayTitle).allowsHitTesting(false)
-            }
-        }
-        .onChange(of: titleFocused) { _, focused in
-            if focused { editingTitle = true } else if meta.title == nil { editingTitle = false }
-        }
-        .onAppear { isRawViewActive = mode == .source }
-        .environment(
-            \.colorScheme,
-            background == nil
-                ? (NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? .dark : .light)
-                : (background!.luminance > 0.55 ? .light : .dark)
-        )
-        .sheet(isPresented: $showHistory) { HistoryView(model: model, session: session) }
-        .onDisappear {
-            typingTask?.cancel()
-            toastTask?.cancel()
-        }
     }
 
     // MARK: Title
 
+    /// Shown centered in the header. A note without an explicit title uses its first line; click to set one.
     @ViewBuilder private var titleField: some View {
         if meta.title != nil || editingTitle {
-            HStack(spacing: 8) {
-                colorDot
-                TextField(
-                    "Title",
-                    text: Binding(
-                        get: { meta.title ?? titleDraft },
-                        set: { new in
-                            let cleaned = new.replacingOccurrences(of: "\n", with: " ")
-                            titleDraft = cleaned
-                            let title =
-                                cleaned.trimmingCharacters(in: .whitespaces).isEmpty ? nil : cleaned
-                            session.updateMetadata { $0.title = title }
-                            if title == nil {
-                                editingTitle = false
-                                titleFocused = false
-                            }
-                        }), axis: .vertical
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 22, weight: .bold))
-                .lineLimit(1...4)
-                .focused($titleFocused)
-                .onSubmit { titleFocused = false }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(Color(nsColor: textColor))
-                .help("Title. Clear it to go back to the first line of the note.")
-            }
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 2)
+            TextField(
+                "Title",
+                text: Binding(
+                    get: { meta.title ?? titleDraft },
+                    set: { new in
+                        let cleaned = new.replacingOccurrences(of: "\n", with: " ")
+                        titleDraft = cleaned
+                        let title =
+                            cleaned.trimmingCharacters(in: .whitespaces).isEmpty ? nil : cleaned
+                        session.updateMetadata { $0.title = title }
+                        if title == nil {
+                            editingTitle = false
+                            titleFocused = false
+                        }
+                    })
+            )
+            .textFieldStyle(.plain)
+            .font(.callout.weight(.semibold))
+            .multilineTextAlignment(accent == nil ? .center : .leading)
+            .focused($titleFocused)
+            .onSubmit { titleFocused = false }
+            .frame(maxWidth: .infinity, alignment: accent == nil ? .center : .leading)
+            .foregroundStyle(Color(nsColor: textColor))
+            .help("Title. Clear it to go back to the first line of the note.")
         } else {
             Button(action: beginEditingTitle) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    colorDot
-                    Text(session.document.displayTitle)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Color(nsColor: textColor))
-                    Text("auto")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color(nsColor: textColor).opacity(0.48))
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+                Text(session.document.displayTitle)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(Color(nsColor: textColor))
+                    .frame(maxWidth: .infinity, alignment: accent == nil ? .center : .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 2)
             .help("Derived from the first line. Click to set a title.")
             .accessibilityLabel("\(session.document.displayTitle), automatic title. Edit title")
         }
+    }
+
+    private var formattingToolbar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    formatButton("H1", .heading(1))
+                    formatButton("H2", .heading(2))
+                    formatButton("H3", .heading(3))
+                    Divider().frame(height: 18)
+                    formatButton("B", .bold)
+                    formatButton("I", .italic)
+                    formatButton("S", .strike)
+                    formatButton("</>", .code)
+                    Divider().frame(height: 18)
+                    formatButton("Link", .link)
+                    formatButton("List", .list)
+                    formatButton("Task", .task)
+                    formatButton("Table", .table)
+                    formatButton("Quote", .quote)
+                }
+                .padding(.leading, 10)
+            }
+            Menu {
+                if headings.isEmpty {
+                    Text("No headings")
+                } else {
+                    ForEach(Array(headings.enumerated()), id: \.offset) { _, heading in
+                        Button(heading.title) { editorController.reveal(heading.location) }
+                    }
+                }
+            } label: {
+                Text("Outline").font(.caption.weight(.semibold))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .padding(.trailing, 16)
+        }
+        .padding(.vertical, 4)
+        .foregroundStyle(Color(nsColor: textColor))
+    }
+
+    private var headings: [(title: String, location: Int)] {
+        let text = session.document.body as NSString
+        return MarkdownAnalyzer.spans(in: session.document.body).compactMap { span in
+            guard case .heading = span.kind, NSMaxRange(span.range) <= text.length else { return nil }
+            let title = text.substring(with: span.range)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "# \t\r\n"))
+            return (title.isEmpty ? "Untitled heading" : title, span.range.location)
+        }
+    }
+
+    private func formatButton(_ title: String, _ action: MarkdownEditorController.Action) -> some View {
+        Button(title) { editorController.perform(action) }
+            .buttonStyle(.plain)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 5)
     }
 
     private func beginEditingTitle() {
@@ -236,24 +400,21 @@ struct NoteEditorView: View {
         findFocused = false
     }
 
-    @ViewBuilder private var colorDot: some View {
-        if let background {
-            Circle().fill(Color(nsColor: background)).frame(width: 7, height: 7)
-                .overlay(
-                    Circle().strokeBorder(Color(nsColor: textColor).opacity(0.35), lineWidth: 0.5)
-                )
-                .accessibilityLabel("Note color")
-        }
-    }
-
     // MARK: Toolbar
 
     private var bottomToolbar: some View {
         VStack(spacing: 0) {
             Color(nsColor: textColor).opacity(0.08).frame(height: 1)
             HStack(spacing: 4) {
-                statusIndicator.padding(.leading, 4)
-                if isRawViewActive {
+                HStack(spacing: 6) {
+                    if let accent {
+                        Circle().fill(Color(nsColor: accent)).frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                    }
+                    statusIndicator
+                }
+                .padding(.leading, 4)
+                if presentation == .preview && isRawViewActive {
                     Text("RAW MARKDOWN").font(.system(size: 9, weight: .bold)).foregroundStyle(
                         Color.accentColor)
                 }
@@ -283,29 +444,11 @@ struct NoteEditorView: View {
                 }
                 toolbarButton("paintpalette", help: "Color and opacity") { showAppearance = true }
                     .popover(isPresented: $showAppearance, arrowEdge: .top) { appearancePopover }
-                if let reminder = meta.reminder {
-                    Text(reminderText(reminder)).font(.caption2)
-                        .foregroundStyle(reminder < Date() ? Color.red : Color.accentColor)
-                        .help("Reminder: \(reminder.formatted(date: .complete, time: .shortened))")
-                }
                 toolbarButton(
                     meta.reminder == nil ? "bell" : "bell.fill", active: meta.reminder != nil,
                     help: meta.reminder == nil ? "Add a reminder" : "Edit reminder"
                 ) { showReminder = true }
                 .popover(isPresented: $showReminder, arrowEdge: .top) { reminderPopover }
-                toolbarButton(
-                    isRawViewActive
-                        ? "eye.fill"
-                        : (mode == .visual ? "eye" : "chevron.left.forwardslash.chevron.right"),
-                    active: isRawViewActive,
-                    help: isRawViewActive
-                        ? "Raw Markdown view. Click for visual editing."
-                        : "Visual editing. Click for raw Markdown."
-                ) {
-                    if !session.document.hasFrontmatter { session.initializeMetadata() }
-                    session.updateMetadata { $0.markdown.toggle() }
-                }
-                .disabled(!session.document.canEditMetadata)
                 Menu {
                     Button(meta.title == nil ? "Add Title" : "Edit Title") { beginEditingTitle() }
                     if meta.title != nil {
@@ -381,7 +524,7 @@ struct NoteEditorView: View {
                         Date.now.timeIntervalSince(updated) < 60
                         ? "just now"
                         : updated.formatted(.relative(presentation: .named))
-                    Text("Saved · \(lineCount) lines · edited \(relativeTime)")
+                    Text("Saved · \(lineCount) \(lineCount == 1 ? "line" : "lines") · \(wordCount) \(wordCount == 1 ? "word" : "words") · edited \(relativeTime)")
                         .font(.caption2)
                         .opacity(0.7)
                         .accessibilityElement(children: .ignore)
@@ -395,6 +538,10 @@ struct NoteEditorView: View {
 
     private var lineCount: Int {
         max(1, session.document.body.split(separator: "\n", omittingEmptySubsequences: false).count)
+    }
+
+    private var wordCount: Int {
+        session.document.body.split(whereSeparator: \.isWhitespace).count
     }
 
     @ViewBuilder private var pasteNoticeView: some View {
@@ -577,73 +724,113 @@ struct NoteEditorView: View {
 
     // MARK: Appearance
 
+    private var colorModeBinding: Binding<NoteColorMode> {
+        Binding(
+            get: { colorMode },
+            set: { mode in
+                guard let settings = model.settings else { return }
+                if windowState == nil { settings.appWindowColorMode = mode } else { settings.noteWindowColorMode = mode }
+            })
+    }
+
+    private var contrastSummary: String {
+        let dark = systemScheme == .dark
+        func ratioText(_ ratio: CGFloat) -> String {
+            "\(String(format: "%.1f", ratio)):1 · \(NoteAppearance.grade(forContrast: ratio))"
+        }
+        switch colorMode {
+        case .off:
+            return "The note's color is hidden in this window."
+        case .accent:
+            guard let accent else { return "Pick a color to use as the accent." }
+            let ratio = accent.contrast(with: NoteAppearance.windowBackground(dark: dark))
+            return "Accent tints the title bar, tag dot and selected note. Contrast \(ratioText(ratio))."
+        case .full:
+            let backdrop = background ?? NoteAppearance.windowBackground(dark: dark)
+            let ratio = textColor.resolved(dark: dark).contrast(with: backdrop)
+            return "Full colors the whole window. Text contrast \(ratioText(ratio))."
+        }
+    }
+
+    private var colorModeDefaults: String {
+        windowState == nil
+            ? "Accent is the default here; stickies default to Full."
+            : "Full is the default for note windows; the app window defaults to Accent."
+    }
+
     private var appearancePopover: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Background").font(.headline)
+            Text("Note color").font(.subheadline).foregroundStyle(.secondary)
+            Picker("Color mode", selection: colorModeBinding) {
+                ForEach(NoteColorMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
             HStack(spacing: 8) {
-                Button {
-                    session.updateMetadata { $0.color = nil }
-                } label: {
-                    Circle().strokeBorder(.secondary).frame(width: 22, height: 22)
-                        .overlay {
-                            if meta.color == nil { Image(systemName: "checkmark").font(.caption2) }
-                        }
-                }
-                .buttonStyle(.plain).help("Default")
                 ForEach(NoteAppearance.presets, id: \.hex) { preset in
                     Button {
                         session.updateMetadata { $0.color = preset.hex }
                     } label: {
-                        Circle().fill(Color(nsColor: NSColor(hex: preset.hex)!)).frame(
-                            width: 22, height: 22
-                        )
-                        .overlay {
-                            if meta.color == preset.hex {
-                                Image(systemName: "checkmark").font(.caption2).foregroundStyle(
-                                    .black.opacity(0.7))
+                        Circle().fill(Color(nsColor: NSColor(hex: preset.hex)!))
+                            .frame(width: 20, height: 20)
+                            .overlay {
+                                if meta.color == preset.hex {
+                                    Circle().strokeBorder(.primary, lineWidth: 2).padding(-3)
+                                }
                             }
-                        }
+                            .padding(3)
                     }
                     .buttonStyle(.plain).help(preset.name)
+                    .accessibilityLabel(preset.name)
+                    .accessibilityAddTraits(meta.color == preset.hex ? .isSelected : [])
                 }
             }
-            HStack {
-                ColorPicker(
-                    "Custom",
-                    selection: Binding(
-                        get: { Color(nsColor: NSColor(hex: meta.color) ?? .windowBackgroundColor) },
-                        set: { c in session.updateMetadata { $0.color = NSColor(c).hexString } }),
-                    supportsOpacity: false)
-                ColorPicker(
-                    "Text",
-                    selection: Binding(
-                        get: { Color(nsColor: textColor) },
-                        set: { c in session.updateMetadata { $0.textColor = NSColor(c).hexString } }
-                    ), supportsOpacity: false)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Opacity \(Int(opacity * 100))%").font(.subheadline)
-                Slider(
-                    value: Binding(
-                        get: { opacity },
-                        set: { v in
-                            session.updateMetadata {
-                                $0.opacity = v >= 0.995 ? nil : (v * 100).rounded() / 100
-                            }
-                        }), in: 0.3...1)
-            }
-            Button("Reset Appearance") {
-                session.updateMetadata {
-                    $0.color = nil
-                    $0.textColor = nil
-                    $0.opacity = nil
-                }
-            }
-            .disabled(meta.color == nil && meta.textColor == nil && meta.opacity == nil)
-            Text("Saved in the note file, so it follows the note to your other Macs.")
+            Text("\(contrastSummary) \(colorModeDefaults)")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup("More options") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ColorPicker(
+                        "Custom color",
+                        selection: Binding(
+                            get: { Color(nsColor: NSColor(hex: meta.color) ?? .windowBackgroundColor) },
+                            set: { c in session.updateMetadata { $0.color = NSColor(c).hexString } }),
+                        supportsOpacity: false)
+                    if colorMode == .full {
+                        ColorPicker(
+                            "Text color",
+                            selection: Binding(
+                                get: { Color(nsColor: textColor) },
+                                set: { c in session.updateMetadata { $0.textColor = NSColor(c).hexString } }
+                            ), supportsOpacity: false)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Opacity \(Int(opacity * 100))%").font(.subheadline)
+                            Slider(
+                                value: Binding(
+                                    get: { opacity },
+                                    set: { v in
+                                        session.updateMetadata {
+                                            $0.opacity = v >= 0.995 ? nil : (v * 100).rounded() / 100
+                                        }
+                                    }), in: 0.3...1)
+                        }
+                    }
+                    Button("Remove Color") {
+                        session.updateMetadata {
+                            $0.color = nil
+                            $0.textColor = nil
+                            $0.opacity = nil
+                        }
+                    }
+                    .disabled(meta.color == nil && meta.textColor == nil && meta.opacity == nil)
+                    Text("The color is saved in the note and follows it to your other Macs. The mode is a setting on this Mac.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 6)
+            }
         }
-        .padding(16).frame(width: 290)
+        .padding(16).frame(width: 300)
     }
 
     // MARK: Reminder
@@ -696,6 +883,7 @@ struct NoteEditorView: View {
         }
         updateReminderNotifications()
         showReminder = false
+        showReminderHeader = false
     }
 
     private func removeReminder() {
@@ -756,6 +944,39 @@ struct NoteEditorView: View {
         guard !additions.isEmpty else { return 0 }
         session.updateMetadata { $0.labels = LabelNormalizer.normalize($0.labels + additions) }
         return additions.count
+    }
+}
+
+// MARK: - Presentation tabs
+
+/// Edit / Split / Preview. Custom rather than a segmented `Picker` so the selected tab can use the note
+/// accent with text that stays readable on it.
+private struct PresentationTabs: View {
+    @Binding var selection: NoteEditorView.EditorPresentation
+    let selectedFill: Color
+    let selectedText: Color
+    let text: Color
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(NoteEditorView.EditorPresentation.allCases, id: \.self) { option in
+                let selected = option == selection
+                Button { selection = option } label: {
+                    Text(option.rawValue)
+                        .font(.caption.weight(.medium))
+                        .frame(width: 58, height: 22)
+                        .foregroundStyle(selected ? selectedText : text)
+                        .background(selected ? selectedFill : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(text.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Editor presentation")
     }
 }
 

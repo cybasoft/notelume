@@ -93,7 +93,7 @@ final class NoteWindowManager: NSObject, NSWindowDelegate {
         window.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
-        window.titleVisibility = .visible
+        window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.isOpaque = false
         window.backgroundColor = .clear

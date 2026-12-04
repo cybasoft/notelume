@@ -62,7 +62,7 @@ private struct EditorSettings: View {
     @Bindable var settings: DeviceSettings
     var body: some View {
         Form {
-            Picker("Default mode for new notes", selection: $settings.editorMode) {
+            Picker("New notes open in", selection: $settings.editorMode) {
                 ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.radioGroup)

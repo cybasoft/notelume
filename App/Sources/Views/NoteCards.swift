@@ -14,7 +14,7 @@ struct NoteCollectionView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: size * 1.6), spacing: 12)], spacing: 12) {
                     ForEach(hits) { hit in
                         NoteCard(model: model, hit: hit, tiled: true, showPreview: settings?.showPreviews ?? true)
-                            .frame(height: size * 0.9)
+                            .frame(height: max(115, size * 0.64))
                     }
                 }
                 .padding(14)
@@ -49,22 +49,23 @@ struct NoteCard: View {
     let showPreview: Bool
     var inSidebar = false
     @State private var hovering = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var note: NoteSummary { hit.note }
 
     var body: some View {
         let bg = NSColor(hex: note.color)
-        let fg = inSidebar ? Color.primary : Color(NoteAppearance.text(textHex: note.textColor, backgroundHex: note.color))
-        let alpha = note.opacity ?? 1
+        let fg = Color.primary
+        let tint = bg.map { Color(nsColor: $0) } ?? Color.accentColor
+        let accent = bg.map {
+            Color(nsColor: colorScheme == .light ? ($0.blended(withFraction: 0.55, of: .black) ?? $0) : $0)
+        } ?? Color.accentColor
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if inSidebar, let bg {
-                    Circle().fill(Color(nsColor: bg)).frame(width: 7, height: 7)
-                        .accessibilityLabel("Note color")
-                }
                 if note.sticky { Image(systemName: "pin.fill").font(.caption).foregroundStyle(fg.opacity(0.7)) }
-                Text(note.title).font(.headline).lineLimit(tiled ? 2 : 1)
+                Text(note.title).font(.headline).foregroundStyle(bg == nil ? fg : accent)
+                    .lineLimit(tiled ? 2 : 1)
                 Spacer(minLength: 4)
                 if !note.isDownloaded { Image(systemName: "icloud.and.arrow.down").help("Downloading from cloud storage…") }
                 if !note.issues.isEmpty { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(note.issues.map(\.message).joined(separator: "\n")) }
@@ -97,17 +98,24 @@ struct NoteCard: View {
         }
         .foregroundStyle(fg)
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: tiled ? .infinity : nil, alignment: .topLeading)
         .background {
-            if !inSidebar {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(bg.map { Color(nsColor: $0).opacity(alpha) } ?? Color(nsColor: .controlBackgroundColor))
-                    .shadow(color: .black.opacity(hovering ? 0.18 : 0.08), radius: hovering ? 5 : 2, y: 1)
-            }
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(tint.opacity(bg == nil ? 0 : (colorScheme == .dark ? 0.12 : 0.15)))
+                }
         }
         .overlay {
-            if !inSidebar {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.6))
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(accent.opacity(bg == nil ? 0.15 : 0.3), lineWidth: 1)
+        }
+        .overlay(alignment: .leading) {
+            // The selected note in the list keeps a colored left edge.
+            if inSidebar && model.selectedNoteID == note.id {
+                UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10)
+                    .fill(accent).frame(width: 3)
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 10))

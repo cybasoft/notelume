@@ -12,10 +12,11 @@ macOS 14 or later.
 
 ## Make Notes Your Own
 
-- Write with live Markdown formatting, or switch to edit the Markdown source.
+- Write with live Markdown formatting or source, and use Split or Preview to
+  see the rendered note alongside or instead of the editor.
 - Keep notes in separate windows, pin sticky notes above other windows, or use
 	a single library with a selectable note list.
-- Find notes by title or content, then organize them with labels and colors.
+- Find notes by title or content, then organize them with tags and colors.
 - Set reminders, browse note history, and recover notes from Trash.
 - Create and reopen recent notes from the menu bar.
 
