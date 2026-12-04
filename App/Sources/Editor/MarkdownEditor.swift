@@ -1,6 +1,7 @@
 import AppKit
 import NoteLumeCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension NSAttributedString.Key {
     /// Marks source characters hidden from layout in visual mode.
@@ -1738,7 +1739,34 @@ final class MarkdownTextView: NSTextView {
                 convertTags: convertTags))
     }
 
+    /// Without these, AppKit disables Paste (and Cmd-V) when the pasteboard holds only an image.
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        var types = super.readablePasteboardTypes
+        for type in Self.imagePasteboardTypes + [.fileURL] where !types.contains(type) {
+            types.append(type)
+        }
+        return types
+    }
+
+    private static let imagePasteboardTypes: [NSPasteboard.PasteboardType] = [
+        .png, .tiff, NSPasteboard.PasteboardType("public.jpeg"),
+        NSPasteboard.PasteboardType("public.heic"), NSPasteboard.PasteboardType("public.gif"),
+        NSPasteboard.PasteboardType("public.bmp"),
+    ]
+
     private func imageData(from pasteboard: NSPasteboard) -> Data? {
+        // Files copied in Finder also carry their icon as TIFF, so prefer the file itself.
+        let fileURLs =
+            pasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?
+            .compactMap { $0 as? URL } ?? []
+        for url in fileURLs {
+            guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
+                let data = try? Data(contentsOf: url), let png = Self.pngData(from: data)
+            else { continue }
+            return png
+        }
+        if !fileURLs.isEmpty { return nil }
         let candidates = [
             NSPasteboard.PasteboardType.png, .tiff,
             NSPasteboard.PasteboardType("public.jpeg"),
