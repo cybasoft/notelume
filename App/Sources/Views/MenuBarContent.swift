@@ -42,11 +42,8 @@ struct MenuBarContent: View {
                         .padding(.vertical, 6)
                     }
                 } else {
-                    ViewThatFits(in: .vertical) {
-                        sectionsList
-                        ScrollView { sectionsList }
-                    }
-                    .frame(maxHeight: 440, alignment: .top)
+                    ScrollView { sectionsList }
+                        .frame(height: min(estimatedListHeight, 440))
                 }
                 Divider()
                 footer
@@ -66,7 +63,7 @@ struct MenuBarContent: View {
 
     // MARK: Pieces
 
-    /// Upcoming reminders, then recent notes. Shown whole when it fits, scrolled when it doesn't.
+    /// Upcoming reminders, then recent notes.
     private var sectionsList: some View {
         VStack(alignment: .leading, spacing: 2) {
             reminders
@@ -199,11 +196,27 @@ struct MenuBarContent: View {
         recentNotes = model.hits(matching: SearchQuery(limit: count, sort: sort)).map(\.note)
     }
 
+    private var overdueNotes: [NoteSummary] {
+        (model.reminderStatus?.overdue ?? []).compactMap { model.summary($0) }
+            .sorted { ($0.reminder ?? .distantPast) < ($1.reminder ?? .distantPast) }
+    }
+
+    private var upcomingNotes: [NoteSummary] {
+        Array((model.reminderStatus?.upcoming ?? []).compactMap { model.summary($0) }
+            .sorted { ($0.reminder ?? .distantFuture) < ($1.reminder ?? .distantFuture) }.prefix(6))
+    }
+
     @ViewBuilder private var reminders: some View {
-        let overdue = (model.reminderStatus?.overdue ?? []).compactMap { model.summary($0) }.sorted { ($0.reminder ?? .distantPast) < ($1.reminder ?? .distantPast) }
-        let upcoming = (model.reminderStatus?.upcoming ?? []).compactMap { model.summary($0) }.sorted { ($0.reminder ?? .distantFuture) < ($1.reminder ?? .distantFuture) }
-        if !overdue.isEmpty { section("Overdue", overdue, reminderStyle: true, tint: .red) }
-        if !upcoming.isEmpty { section("Upcoming", Array(upcoming.prefix(6)), reminderStyle: true) }
+        section("Overdue", overdueNotes, reminderStyle: true, tint: .red)
+        section("Upcoming", upcomingNotes, reminderStyle: true)
+    }
+
+    /// The menu window gives SwiftUI no height to fill and measuring the content proved unreliable,
+    /// so the list is sized from its rows: section headers and two-line rows, capped by the caller.
+    private var estimatedListHeight: CGFloat {
+        let headers = CGFloat((overdueNotes.isEmpty ? 0 : 1) + (upcomingNotes.isEmpty ? 0 : 1) + 1)
+        let rows = CGFloat(overdueNotes.count + upcomingNotes.count + max(recentNotes.count, 1))
+        return headers * 28 + rows * 46 + 10
     }
 
     private var footer: some View {

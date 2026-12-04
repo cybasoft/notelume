@@ -194,13 +194,20 @@ import Testing
         for _ in 0..<40 where !condition() { try await Task.sleep(for: .milliseconds(100)) }
     }
 
-    private func host(_ view: some View, width: CGFloat, height: CGFloat) -> NSView {
+    /// `visible` orders the window front (fully transparent, ignoring the mouse) so lazy content and
+    /// preference updates behave as in a real window.
+    private func host(_ view: some View, width: CGFloat, height: CGFloat, visible: Bool = false) -> NSView {
         let hosting = NSHostingView(rootView: view)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.contentView = hosting
         window.setFrame(NSRect(x: 0, y: 0, width: width, height: height), display: false)
+        if visible {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.orderFrontRegardless()
+        }
         return hosting
     }
 
@@ -248,6 +255,29 @@ import Testing
             model.createNote(body: "Call the dentist", open: false)
             try await eventually { model.hits.contains { $0.note.title == "Call the dentist" } }
             #expect(model.hits.map(\.note.title) == ["Call the dentist"])
+            await store.stop()
+        }
+    }
+
+    @Test func menuBarListShowsTheRecentNotesInsteadOfCollapsing() async throws {
+        try await withFixture { root, _ in
+            let notes = root.appendingPathComponent("notes"), support = root.appendingPathComponent("support")
+            try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let store = try NoteStore(notesDirectory: notes, supportDirectory: support)
+            try store.index.setSetting("spotlightEnabled", "0")
+            for index in 1...10 { try await store.create(body: "Body \(index)", title: "Note \(index)") }
+            let model = AppModel()
+            await model.attach(store, notesDirectory: notes)
+            let hosting = host(MenuBarContent(model: model), width: 360, height: 700, visible: true)
+            @MainActor func listHeight() -> CGFloat {
+                hosting.layoutSubtreeIfNeeded()
+                return views(NSScrollView.self, in: hosting).map(\.frame.height).max() ?? 0
+            }
+            // Six recent notes at roughly 45pt each, capped at 440.
+            try await eventually { listHeight() > 250 }
+            #expect(listHeight() > 250)
+            #expect(listHeight() <= 440)
             await store.stop()
         }
     }
