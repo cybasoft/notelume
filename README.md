@@ -27,6 +27,11 @@ With [Homebrew](https://brew.sh/):
 
 ```bash
 brew install --cask cybasoft/tap/notelume
+
+
+# To upgrade
+brew update
+brew upgrade --cask notelume
 ```
 
 Or download the signed, notarized disk image from
