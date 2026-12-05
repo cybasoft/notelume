@@ -246,6 +246,7 @@ struct LibraryView: View {
                 .controlSize(.large)
                 .help("Back to the library grid")
                 .accessibilityLabel("Back to the library grid")
+                sortMenu
             }
             searchField
             noteList
@@ -375,6 +376,25 @@ struct LibraryView: View {
         }
     }
 
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: Binding(
+                get: { model.settings?.librarySort ?? .updated },
+                set: { model.setLibrarySort($0) })) {
+                ForEach(RecentNoteSort.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .controlSize(.large)
+        .fixedSize()
+        .help("Sort notes")
+        .accessibilityLabel("Sort notes")
+    }
+
     private var searchField: some View {
         TextField("Search notes", text: $model.searchText)
             .textFieldStyle(.roundedBorder)
@@ -414,6 +434,7 @@ struct LibraryView: View {
                     Text("Grid").tag(CollectionLayout.tiled)
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 100)
+                sortMenu
                 Button("App Window") { model.setNoteOpenMode(.library) }
             }
             Button("New Note") { filter = .recent; model.createNote() }

@@ -157,6 +157,7 @@ final class AppModel {
 
     var effectiveQuery: SearchQuery {
         var q = SearchQuery(text: searchText)
+        q.sort = settings?.librarySort.searchSort ?? .updated
         switch selection {
         case .sticky: q.sticky = true
         case .upcoming: q.reminder = .upcoming
@@ -165,6 +166,12 @@ final class AppModel {
         case .all, .trash, .conflicts: break
         }
         return q
+    }
+
+    func setLibrarySort(_ sort: RecentNoteSort) {
+        guard let settings, settings.librarySort != sort else { return }
+        settings.librarySort = sort
+        refresh()
     }
 
     func refresh() {

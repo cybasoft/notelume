@@ -113,6 +113,8 @@ final class DeviceSettings {
     var fadeWhenUnfocused: Bool { didSet { save("fadeWhenUnfocused", fadeWhenUnfocused ? "1" : "0") } }
     var menuBarRecentCount: Int { didSet { save("menuBarRecentCount", String(min(20, max(5, menuBarRecentCount)))) } }
     var menuBarRecentSort: RecentNoteSort { didSet { save("menuBarRecentSort", menuBarRecentSort.rawValue) } }
+    /// Order of the library grid and the app-window notes list (a search still ranks by relevance).
+    var librarySort: RecentNoteSort { didSet { save("librarySort", librarySort.rawValue) } }
     var stickyPlacement: StickyPlacement { didSet { save("stickyPlacement", stickyPlacement.rawValue) } }
     var showInDock: Bool { didSet { save("showInDock", showInDock ? "1" : "0") } }
     var spotlightEnabled: Bool { didSet { save("spotlightEnabled", spotlightEnabled ? "1" : "0") } }
@@ -138,6 +140,7 @@ final class DeviceSettings {
         fadeWhenUnfocused = (get("fadeWhenUnfocused") ?? "0") == "1"
         menuBarRecentCount = min(20, max(5, Int(get("menuBarRecentCount") ?? "6") ?? 6))
         menuBarRecentSort = RecentNoteSort(rawValue: get("menuBarRecentSort") ?? "") ?? .updated
+        librarySort = RecentNoteSort(rawValue: get("librarySort") ?? "") ?? .updated
         stickyPlacement = StickyPlacement(rawValue: get("stickyPlacement") ?? "") ?? .remember
         showInDock = (get("showInDock") ?? "1") == "1"
         spotlightEnabled = (get("spotlightEnabled") ?? "1") == "1"

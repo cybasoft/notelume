@@ -520,6 +520,32 @@ import Testing
         #expect(Set(boxes.map(\.isChecked)) == [true, false])
     }
 
+    @Test func librarySortOrdersNotesAndIsRemembered() async throws {
+        try await withFixture { root, index in
+            let notes = root.appendingPathComponent("notes"), support = root.appendingPathComponent("support")
+            try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let store = try NoteStore(notesDirectory: notes, supportDirectory: support)
+            try store.index.setSetting("spotlightEnabled", "0")
+            try await store.create(body: "x", title: "Banana")
+            try await Task.sleep(for: .milliseconds(1100))
+            try await store.create(body: "x", title: "apple")
+            try await Task.sleep(for: .milliseconds(1100))
+            try await store.create(body: "x", title: "Cherry")
+            let model = AppModel()
+            await model.attach(store, notesDirectory: notes)
+            #expect(model.settings?.librarySort == .updated)
+            #expect(model.hits.map(\.note.title) == ["Cherry", "apple", "Banana"])
+            model.setLibrarySort(.title)
+            #expect(model.hits.map(\.note.title) == ["apple", "Banana", "Cherry"])
+            model.setLibrarySort(.created)
+            #expect(model.hits.map(\.note.title) == ["Cherry", "apple", "Banana"])
+            model.setLibrarySort(.title)
+            #expect(DeviceSettings(index: store.index).librarySort == .title)
+            await store.stop()
+        }
+    }
+
     @Test func appWindowUsesTheNoteColorAsAccentAndNoteWindowsColorEverything() async throws {
         try await withEditor(markdown: false) { hosting in
             let editor = try #require(views(MarkdownTextView.self, in: hosting).first)
