@@ -46,6 +46,16 @@ import Testing
         #expect(MarkdownEditing.continueQuote(in: "> Quote", selection: NSRange(location: 2, length: 3)) == nil)
     }
 
+    @Test func noteLinksRoundTrip() throws {
+        let id = try #require(UUID(uuidString: "89155B8F-C6D5-466F-AA4F-8A44BE1747FF"))
+        let link = MarkdownEditing.noteLink(title: "Plan [draft]\nv2", id: id)
+        #expect(link == "[Plan \\[draft\\] v2](89155b8f-c6d5-466f-aa4f-8a44be1747ff.md)")
+        #expect(MarkdownEditing.noteID(fromLinkDestination: "89155b8f-c6d5-466f-aa4f-8a44be1747ff.md") == id)
+        #expect(MarkdownEditing.noteID(fromLinkDestination: "./89155b8f-c6d5-466f-aa4f-8a44be1747ff.md") == id)
+        #expect(MarkdownEditing.noteID(fromLinkDestination: "https://example.com/a.md") == nil)
+        #expect(MarkdownEditing.noteID(fromLinkDestination: "../89155b8f-c6d5-466f-aa4f-8a44be1747ff.md") == nil)
+    }
+
     @Test func continuesBullets() {
         let s = "- one"
         let e = MarkdownEditing.continueList(in: s, selection: NSRange(location: 5, length: 0))!
@@ -281,10 +291,11 @@ import Testing
     }
 
     @Test func slashCommandFiltering() {
-        #expect(MarkdownEditing.slashCommands(matching: "").count == 7)
+        #expect(MarkdownEditing.slashCommands(matching: "").count == 8)
         #expect(MarkdownEditing.slashCommands(matching: "code") == [.code])
         #expect(MarkdownEditing.slashCommands(matching: "table") == [.table])
         #expect(MarkdownEditing.slashCommands(matching: "image") == [.image])
+        #expect(MarkdownEditing.slashCommands(matching: "link") == [.link])
         #expect(MarkdownEditing.slashCommands(matching: "TOD") == [.today])
         #expect(MarkdownEditing.slashCommands(matching: "missing").isEmpty)
     }

@@ -3,6 +3,16 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
+## 1.0.4
+
+### New
+
+- **Link to page.** Type `/link` and pick a note from a search dialog to insert
+  a link to it. The link shows the note's title, and you can change it by
+  editing the text between the brackets. ⌘-click a link (or click it in the
+  Split preview pane) to open the note.
+- Sorting added to main window
+
 ## 1.0.3
 
 ### New

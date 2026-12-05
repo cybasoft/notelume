@@ -45,6 +45,14 @@ The editor renders local PNG references under `media/`, not remote
 images. Version-history snapshots contain Markdown text, not image data;
 permanently deleting a note also removes its associated PNG files.
 
+## Links between notes
+
+`/link` inserts a standard Markdown link to another note's file:
+`[Note title](<uuid>.md)`. The text between the brackets is the label shown in
+preview; edit it to override the title. The link is not updated if the linked
+note is renamed. ⌘-click opens the note, and any other app simply sees a
+relative link to the note file.
+
 ## Schema migration
 
 `schema` is an integer. Migrations are additive, idempotent, and run only when a note is edited (never on open):

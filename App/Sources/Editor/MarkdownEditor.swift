@@ -113,6 +113,8 @@ struct MarkdownEditor: NSViewRepresentable {
     let onPasteNotice: (EditorPasteNotice) -> Void
     let onPasteImage: (Data, @escaping (String) -> Void) -> Void
     let onChooseImage: (@escaping (Data) -> Void) -> Void
+    let onChooseNote: (@escaping (UUID, String) -> Void) -> Void
+    let onOpenNote: (UUID) -> Void
     let onImageAdded: () -> Void
     let onFind: () -> Void
 
@@ -397,6 +399,11 @@ struct MarkdownEditor: NSViewRepresentable {
                 switch span.kind {
                 case .codeBlock, .inlineCode:
                     if NSIntersectionRange(span.range, affectedCharRange).length > 0 { return 0 }
+                case .link:
+                    // The `](destination)` part is not prose; a note link's file name would be flagged everywhere.
+                    if span.syntax.dropFirst().contains(where: {
+                        NSIntersectionRange($0, affectedCharRange).length > 0
+                    }) { return 0 }
                 default: break
                 }
             }
@@ -476,6 +483,15 @@ struct MarkdownEditor: NSViewRepresentable {
                 if case .link(let dest) = span.kind, let dest, NSLocationInRange(index, span.range)
                 {
                     return URL(string: dest)
+                }
+            }
+            return nil
+        }
+
+        func noteLinkID(at index: Int) -> UUID? {
+            for span in cachedSpans {
+                if case .link(let dest) = span.kind, let dest, NSLocationInRange(index, span.range) {
+                    return MarkdownEditing.noteID(fromLinkDestination: dest)
                 }
             }
             return nil
@@ -676,7 +692,7 @@ struct MarkdownEditor: NSViewRepresentable {
                         }() {
                             storage.addAttribute(.qnHidden, value: true, range: r)
                             newHidden.append(r)
-                        } else if case .heading = span.kind {
+                        } else if collapsesWhenIdle(span.kind) {
                             storage.addAttribute(.qnHidden, value: true, range: r)
                             newHidden.append(r)
                         } else {
@@ -742,6 +758,14 @@ struct MarkdownEditor: NSViewRepresentable {
             tv.needsDisplay = true
             tv.invalidateCodeCards()
             appliedSelectionSpans = selectionSpans()
+        }
+
+        /// Syntax of these spans takes no space once the caret leaves the line.
+        private func collapsesWhenIdle(_ kind: MarkdownSpan.Kind) -> Bool {
+            switch kind {
+            case .heading, .link: true
+            default: false
+            }
         }
 
         private func style(
@@ -828,7 +852,11 @@ struct MarkdownEditor: NSViewRepresentable {
                     .foregroundColor: accent, .qnForegroundRole: ForegroundRole.fixed,
                 ]
                 if visual { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-                if let dest, let url = URL(string: dest) { attrs[.toolTip] = url.absoluteString }
+                if let dest, MarkdownEditing.noteID(fromLinkDestination: dest) != nil {
+                    attrs[.toolTip] = "Linked note (⌘-click to open)"
+                } else if let dest, let url = URL(string: dest) {
+                    attrs[.toolTip] = url.absoluteString
+                }
                 storage.addAttributes(attrs, range: r)
             case .image:
                 setColor(.secondaryLabelColor, in: storage, range: r)
@@ -1766,6 +1794,7 @@ final class MarkdownTextView: NSTextView {
         let replacement: String
         let caretOffset: Int
         var chooseImage = false
+        var chooseNote = false
         switch choice {
         case .command(let command):
             switch command {
@@ -1791,6 +1820,10 @@ final class MarkdownTextView: NSTextView {
                 replacement = ""
                 caretOffset = 0
                 chooseImage = true
+            case .link:
+                replacement = ""
+                caretOffset = 0
+                chooseNote = true
             }
         case .tag(let tag):
             replacement = ""
@@ -1810,7 +1843,24 @@ final class MarkdownTextView: NSTextView {
                 self?.insertImage(data, at: insertion)
             }
         }
+        if chooseNote {
+            let insertion = selectedRange().location
+            coordinator?.parent.onChooseNote { [weak self] id, title in
+                self?.insertNoteLink(id: id, title: title, at: insertion)
+            }
+        }
         needsDisplay = true
+    }
+
+    private func insertNoteLink(id: UUID, title: String, at requestedLocation: Int) {
+        let insertion = min(max(0, requestedLocation), (string as NSString).length)
+        guard !isInsideCodeBlock(at: insertion) else { return }
+        let markdown = MarkdownEditing.noteLink(title: title, id: id)
+        window?.makeFirstResponder(self)
+        apply(
+            TextEdit(
+                range: NSRange(location: insertion, length: 0), replacement: markdown,
+                selection: NSRange(location: insertion + (markdown as NSString).length, length: 0)))
     }
 
     private func copyCode(_ span: MarkdownSpan) {
@@ -2200,6 +2250,12 @@ final class MarkdownTextView: NSTextView {
             let idx = lm.characterIndex(
                 for: p, in: tc, fractionOfDistanceBetweenInsertionPoints: nil)
             MainActor.assumeIsolated {
+                let followsLink =
+                    event.modifierFlags.contains(.command) || coordinator?.parent.isPreview == true
+                if followsLink, let id = coordinator?.noteLinkID(at: idx) {
+                    coordinator?.parent.onOpenNote(id)
+                    return
+                }
                 if event.modifierFlags.contains(.command),
                     let url = coordinator?.linkDestination(at: idx)
                 {

@@ -15,6 +15,7 @@ struct NoteEditorView: View {
     @State private var showReminderHeader = false
     @State private var showReminderDatePicker = false
     @State private var showHistory = false
+    @State private var linkPicker: NoteLinkRequest?
     @State private var showFindBar = false
     @State private var findQuery = ""
     @State private var findRequest = 0
@@ -117,6 +118,11 @@ struct NoteEditorView: View {
                 : (background!.luminance > 0.55 ? .light : .dark)
         )
         .sheet(isPresented: $showHistory) { HistoryView(model: model, session: session) }
+        .sheet(item: $linkPicker) { request in
+            NoteLinkPicker(model: model, excluding: session.noteID) { note in
+                request.complete(note.id, note.title)
+            }
+        }
         .onDisappear {
             typingTask?.cancel()
             toastTask?.cancel()
@@ -259,6 +265,14 @@ struct NoteEditorView: View {
                             let png = bitmap.representation(using: .png, properties: [:])
                         else { return }
                         complete(png)
+                    }
+                },
+                onChooseNote: { complete in linkPicker = NoteLinkRequest(complete: complete) },
+                onOpenNote: { id in
+                    if model.summary(id) != nil {
+                        model.openNote(id)
+                    } else {
+                        showToast("Linked note not found")
                     }
                 },
                 onImageAdded: { showToast("Image added") },
@@ -1103,6 +1117,85 @@ struct LabelPicker: View {
         guard !l.isEmpty else { return }
         if !selected.contains(l) { toggle(l) }
         newLabel = ""
+    }
+}
+
+// MARK: - Link to page
+
+struct NoteLinkRequest: Identifiable {
+    let id = UUID()
+    let complete: (UUID, String) -> Void
+}
+
+/// Search-and-pick dialog for the `/link` slash command.
+struct NoteLinkPicker: View {
+    let model: AppModel
+    let excluding: UUID
+    let onPick: (NoteSummary) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var selection: UUID?
+    @FocusState private var focused: Bool
+
+    private var results: [NoteSummary] {
+        let search = SearchQuery(
+            text: query, limit: 50, sort: query.trimmingCharacters(in: .whitespaces).isEmpty ? .updated : .relevance)
+        return model.hits(matching: search).map(\.note).filter { $0.id != excluding }
+    }
+
+    var body: some View {
+        let results = results
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Search for a page…", text: $query)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .focused($focused)
+                .onSubmit { pick(results) }
+                .onChange(of: query) { selection = nil }
+                .onKeyPress(.downArrow) { move(1, in: results) }
+                .onKeyPress(.upArrow) { move(-1, in: results) }
+                .onKeyPress(.escape) { dismiss(); return .handled }
+            Divider()
+            if results.isEmpty {
+                Text(query.isEmpty ? "No other notes yet." : "No matching notes.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    List(results, selection: $selection) { note in
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.text").foregroundStyle(.secondary)
+                            Text(note.title.isEmpty ? "Untitled" : note.title).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { onPick(note); dismiss() }
+                        .tag(note.id)
+                    }
+                    .listStyle(.plain)
+                    .onChange(of: selection) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 420, height: 360)
+        .onAppear { focused = true }
+    }
+
+    private func move(_ delta: Int, in results: [NoteSummary]) -> KeyPress.Result {
+        guard !results.isEmpty else { return .handled }
+        let current = results.firstIndex { $0.id == selection }
+        let next = current.map { min(max($0 + delta, 0), results.count - 1) } ?? (delta > 0 ? 0 : results.count - 1)
+        selection = results[next].id
+        return .handled
+    }
+
+    private func pick(_ results: [NoteSummary]) {
+        guard let note = results.first(where: { $0.id == selection }) ?? results.first else { return }
+        onPick(note)
+        dismiss()
     }
 }
 

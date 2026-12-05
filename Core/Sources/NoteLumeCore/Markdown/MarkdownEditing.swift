@@ -26,6 +26,7 @@ public enum MarkdownEditing {
         case table
         case today
         case image
+        case link
 
         public var title: String {
             switch self {
@@ -36,6 +37,7 @@ public enum MarkdownEditing {
             case .table: "Table"
             case .today: "Today's date"
             case .image: "Image…"
+            case .link: "Link to page"
             }
         }
     }
@@ -89,6 +91,23 @@ public enum MarkdownEditing {
             $0.title.localizedCaseInsensitiveContains(query)
                 || $0.rawValue.localizedCaseInsensitiveContains(query)
         }
+    }
+
+    /// `[Title](<uuid>.md)`: the bracket text is the link label and can be edited freely.
+    public static func noteLink(title: String, id: UUID) -> String {
+        var label = ""
+        for character in title.split(whereSeparator: \.isNewline).joined(separator: " ") {
+            if character == "\\" || character == "[" || character == "]" { label.append("\\") }
+            label.append(character)
+        }
+        return "[\(label.trimmingCharacters(in: .whitespaces))](\(NoteFileName.filename(for: id)))"
+    }
+
+    /// The note a Markdown link destination such as `<uuid>.md` or `./<uuid>.md` points to.
+    public static func noteID(fromLinkDestination destination: String) -> UUID? {
+        var name = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.hasPrefix("./") { name.removeFirst(2) }
+        return NoteFileName.id(fromFilename: name)
     }
 
     public static func searchMatches(in text: String, query: String) -> [NSRange] {

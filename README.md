@@ -16,6 +16,7 @@ macOS 14 or later.
   see the rendered note alongside or instead of the editor.
 - Keep notes in separate windows, pin sticky notes above other windows, or use
 	a single library with a selectable note list.
+- Link notes together with `/link`, then ⌘-click a link to open the note.
 - Find notes by title or content, then organize them with tags and colors.
 - Set reminders, browse note history, and recover notes from Trash.
 - Create and reopen recent notes from the menu bar.
