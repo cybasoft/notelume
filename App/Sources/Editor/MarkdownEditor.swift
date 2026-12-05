@@ -212,6 +212,7 @@ struct MarkdownEditor: NSViewRepresentable {
         private var codeLineNumbers = Set<Int>()
         private var isPeekingRaw = false
         private var localImageCache: [URL: NSImage] = [:]
+        private var expandedImages = Set<URL>()
         private var searchMatches: [NSRange] = []
         private var activeSearchIndex = -1
         private var searchRequest = 0
@@ -504,6 +505,41 @@ struct MarkdownEditor: NSViewRepresentable {
             return image
         }
 
+        /// Size an image is laid out and drawn at. Layout and drawing both use this so they always agree.
+        /// Default is a thumbnail; `width=`/`height=` in the alt text override it; clicking toggles full width.
+        func imageDisplaySize(for span: MarkdownSpan, image: NSImage, viewWidth: CGFloat) -> NSSize {
+            let natural = NSSize(
+                width: max(image.size.width, 1), height: max(image.size.height, 1))
+            let maximum = max(80, viewWidth - 36)
+            let requested: (width: Double?, height: Double?)
+            if let cachedText, NSMaxRange(span.range) <= (cachedText as NSString).length {
+                requested = MarkdownEditing.imageSize(
+                    in: (cachedText as NSString).substring(with: span.range))
+            } else {
+                requested = (nil, nil)
+            }
+            let scale: CGFloat
+            if let url = localImageURL(for: span), expandedImages.contains(url) {
+                scale = min(maximum / natural.width, 1)
+            } else if let width = requested.width, let height = requested.height {
+                scale = min(maximum / width, 1)
+                return NSSize(width: width * scale, height: height * scale)
+            } else if let width = requested.width {
+                scale = min(maximum, CGFloat(width)) / natural.width
+            } else if let height = requested.height {
+                scale = min(CGFloat(height) / natural.height, maximum / natural.width)
+            } else {
+                scale = min(maximum / natural.width, 240 / natural.height, 1)
+            }
+            return NSSize(width: natural.width * scale, height: natural.height * scale)
+        }
+
+        func toggleExpandedImage(for span: MarkdownSpan) {
+            guard let url = localImageURL(for: span) else { return }
+            if !expandedImages.insert(url).inserted { expandedImages.remove(url) }
+            restyle(force: true)
+        }
+
         // MARK: Styling
 
         private var visual: Bool { isVisual }
@@ -654,9 +690,16 @@ struct MarkdownEditor: NSViewRepresentable {
                     storage.addAttribute(.qnHidden, value: true, range: span.range)
                     newHidden.append(span.range)
                 }
-                if visual, parent.isPreview, case .image = span.kind, localImage(for: span) != nil {
-                    storage.addAttribute(.qnHidden, value: true, range: span.range)
-                    newHidden.append(span.range)
+                if visual, case .image = span.kind, localImage(for: span) != nil {
+                    // Fully null glyphs attach to the preceding line in TextKit.
+                    // Keep an invisible anchor so the image owns its line fragment.
+                    let anchor = NSRange(location: span.range.location, length: 1)
+                    storage.addAttribute(.font, value: NSFont.systemFont(ofSize: 1), range: anchor)
+                    setColor(.clear, in: storage, range: anchor)
+                    let hidden = NSRange(
+                        location: span.range.location + 1, length: span.range.length - 1)
+                    storage.addAttribute(.qnHidden, value: true, range: hidden)
+                    newHidden.append(hidden)
                 }
             }
             if visual {
@@ -789,10 +832,8 @@ struct MarkdownEditor: NSViewRepresentable {
                 storage.addAttributes(attrs, range: r)
             case .image:
                 setColor(.secondaryLabelColor, in: storage, range: r)
-                if visual, parent.isPreview, let image = localImage(for: span), let tv = textView {
-                    let maxWidth = max(100, tv.bounds.width - 40)
-                    let ratio = min(
-                        maxWidth / max(image.size.width, 1), 240 / max(image.size.height, 1), 1)
+                if visual, let image = localImage(for: span), let tv = textView {
+                    let size = imageDisplaySize(for: span, image: image, viewWidth: tv.bounds.width)
                     let paragraph = NSMutableParagraphStyle()
                     let line = (storage.string as NSString).lineRange(for: r)
                     if line.location < storage.length {
@@ -800,7 +841,8 @@ struct MarkdownEditor: NSViewRepresentable {
                             storage.attribute(
                                 .paragraphStyle, at: line.location, effectiveRange: nil)
                                 as? NSParagraphStyle ?? .default)
-                        paragraph.paragraphSpacingBefore = image.size.height * ratio + 12
+                        paragraph.paragraphSpacingBefore = 0
+                        paragraph.minimumLineHeight = size.height + 16
                         storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
                     }
                 }
@@ -859,6 +901,9 @@ struct MarkdownEditor: NSViewRepresentable {
         struct RenderedTable {
             let rows: [NSRange]
             let columnWidths: [CGFloat]
+            let cellPadding: CGFloat
+            /// Set when a cell is wider than its column: cells are then drawn wrapped instead of as one text line.
+            let wrappedCells: [[NSAttributedString]]?
         }
 
         private struct TableGroup {
@@ -938,7 +983,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 let columnCount = parsed.map { $0.cells.count }.max() ?? 0
                 guard columnCount > 0 else { continue }
                 var widest = [CGFloat](repeating: 0, count: columnCount)
-                let textWidths = parsed.map { row in
+                let naturalWidths = parsed.map { row in
                     row.cells.enumerated().map { index, cell -> CGFloat in
                         let width =
                             cell.content.length > 0
@@ -947,7 +992,61 @@ struct MarkdownEditor: NSViewRepresentable {
                         return width
                     }
                 }
-                let columnWidths = widest.map { max($0 + 2 * pad, 56) }
+                let available = (textView?.textContainer?.size.width ?? .greatestFiniteMagnitude)
+                    - 2 * (textView?.textContainer?.lineFragmentPadding ?? 0)
+                let columnWidths = Self.fitColumns(
+                    widest.map { max($0 + 2 * pad, 56) }, toWidth: available)
+
+                let textWidths = naturalWidths
+                let overflows = parsed.indices.contains { r in
+                    parsed[r].cells.indices.contains { textWidths[r][$0] > columnWidths[$0] - 2 * pad }
+                }
+                var wrappedCells: [[NSAttributedString]]?
+                if overflows {
+                    let blockEnd = NSMaxRange(rowSpans[rowSpans.count - 1].range)
+                    let block = NSRange(
+                        location: group.header.range.location,
+                        length: blockEnd - group.header.range.location)
+                    let syntax = cachedSpans.filter { NSIntersectionRange($0.range, block).length > 0 }
+                        .flatMap(\.syntax)
+                    let wrapping = NSMutableParagraphStyle()
+                    wrapping.lineBreakMode = .byWordWrapping
+                    wrapping.lineHeightMultiple = 1.18
+                    var all: [[NSAttributedString]] = []
+                    for (r, row) in parsed.enumerated() {
+                        var rowHeight: CGFloat = 0
+                        var texts: [NSAttributedString] = []
+                        for (i, cell) in row.cells.enumerated() {
+                            let text = NSMutableAttributedString()
+                            for index in cell.content.location..<NSMaxRange(cell.content)
+                            where !syntax.contains(where: { NSLocationInRange(index, $0) })
+                                && storage.attribute(.qnHidden, at: index, effectiveRange: nil) == nil
+                            {
+                                text.append(storage.attributedSubstring(
+                                    from: NSRange(location: index, length: 1)))
+                            }
+                            let whole = NSRange(location: 0, length: text.length)
+                            text.removeAttribute(.foregroundColor, range: whole)
+                            text.addAttribute(.paragraphStyle, value: wrapping, range: whole)
+                            texts.append(text)
+                            let height = text.boundingRect(
+                                with: NSSize(width: max(columnWidths[i] - 2 * pad, 8), height: .greatestFiniteMagnitude),
+                                options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+                            rowHeight = max(rowHeight, ceil(height))
+                        }
+                        all.append(texts)
+                        // The row line reserves the wrapped height; its own text is invisible and drawn by the view.
+                        let line = ns.lineRange(for: rowSpans[r].range)
+                        let paragraph = NSMutableParagraphStyle()
+                        paragraph.setParagraphStyle(
+                            storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
+                                as? NSParagraphStyle ?? .default)
+                        paragraph.minimumLineHeight = rowHeight
+                        storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
+                        setColor(.clear, in: storage, range: rowSpans[r].range)
+                    }
+                    wrappedCells = all
+                }
 
                 for (r, row) in parsed.enumerated() {
                     for pipe in row.pipes {
@@ -985,8 +1084,22 @@ struct MarkdownEditor: NSViewRepresentable {
                     hidden.append(divider.range)
                 }
                 renderedTables.append(
-                    RenderedTable(rows: rowSpans.map(\.range), columnWidths: columnWidths))
+                    RenderedTable(
+                        rows: rowSpans.map(\.range), columnWidths: columnWidths, cellPadding: pad,
+                        wrappedCells: wrappedCells))
             }
+        }
+
+        /// Shrinks the widest columns just enough for the table to fit `available`; narrow columns keep their width.
+        static func fitColumns(_ widths: [CGFloat], toWidth available: CGFloat) -> [CGFloat] {
+            guard available > 0, widths.reduce(0, +) > available else { return widths }
+            var low = min(56, available / CGFloat(widths.count))
+            var high = widths.max() ?? low
+            for _ in 0..<32 {
+                let cap = (low + high) / 2
+                if widths.reduce(0, { $0 + min($1, cap) }) > available { high = cap } else { low = cap }
+            }
+            return widths.map { min($0, low) }
         }
 
         /// Applies `transform` to each font run in `range`, so nested styles (bold inside a heading) compose.
@@ -1163,7 +1276,12 @@ final class MarkdownTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = newSize.width != frame.width
         super.setFrameSize(newSize)
-        if widthChanged { invalidateCodeCards() }
+        guard widthChanged else { return }
+        invalidateCodeCards()
+        // Image line heights and table column widths depend on the width, which is not final at the first restyle.
+        if coordinator?.imageSpans.isEmpty == false || coordinator?.renderedTables.isEmpty == false {
+            DispatchQueue.main.async { [weak self] in self?.coordinator?.restyle(force: true) }
+        }
     }
 
     func invalidateCodeCards() {
@@ -1357,6 +1475,24 @@ final class MarkdownTextView: NSTextView {
             rules.lineWidth = 1
             base.withAlphaComponent(0.14).setStroke()
             rules.stroke()
+            if let cells = table.wrappedCells {
+                for (r, row) in cells.enumerated() where r < used.count {
+                    var x = x0
+                    for (i, text) in row.enumerated() {
+                        let colored = NSMutableAttributedString(attributedString: text)
+                        colored.addAttribute(
+                            .foregroundColor, value: coord.appliedTextColor,
+                            range: NSRange(location: 0, length: colored.length))
+                        colored.draw(
+                            with: NSRect(
+                                x: x + table.cellPadding, y: used[r].min,
+                                width: max(table.columnWidths[i] - 2 * table.cellPadding, 8),
+                                height: used[r].max - used[r].min),
+                            options: [.usesLineFragmentOrigin, .usesFontLeading])
+                        x += table.columnWidths[i]
+                    }
+                }
+            }
             NSGraphicsContext.restoreGraphicsState()
             outline.lineWidth = 1
             base.withAlphaComponent(0.2).setStroke()
@@ -1411,37 +1547,49 @@ final class MarkdownTextView: NSTextView {
         }
     }
 
-    private func drawImagePreviews() {
-        guard let layoutManager, let textContainer, let coordinator, coordinator.parent.isPreview
-        else { return }
+    private func imageFrames() -> [(span: MarkdownSpan, image: NSImage, rect: NSRect)] {
+        guard let layoutManager, let coordinator, coordinator.isVisual else { return [] }
         let ns = string as NSString
         let origin = textContainerOrigin
+        var frames: [(span: MarkdownSpan, image: NSImage, rect: NSRect)] = []
         for span in coordinator.imageSpans where NSMaxRange(span.range) <= ns.length {
             guard let image = coordinator.localImage(for: span) else { continue }
             let line = ns.lineRange(for: span.range)
             let glyphs = layoutManager.glyphRange(
                 forCharacterRange: line, actualCharacterRange: nil)
-            // The fragment rect includes paragraphSpacingBefore (the space reserved for the image); the used rect starts below it.
-            var fragment: (rect: NSRect, used: NSRect)?
-            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, used, _, _, stop in
-                fragment = (rect, used)
+            var fragment: NSRect?
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, _, stop in
+                fragment = rect
                 stop.pointee = true
             }
             guard let fragment else { continue }
-            let maximum = max(80, bounds.width - 36)
-            let scale = min(maximum / max(image.size.width, 1), 240 / max(image.size.height, 1), 1)
-            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-            let rect = NSRect(
-                x: max(16, origin.x + fragment.used.minX),
-                y: origin.y + max(fragment.rect.minY, fragment.used.minY - size.height - 8),
-                width: size.width, height: size.height)
-            guard rect.intersects(bounds) else { continue }
+            let size = coordinator.imageDisplaySize(for: span, image: image, viewWidth: bounds.width)
+            frames.append((
+                span, image,
+                NSRect(
+                    x: max(16, origin.x + fragment.minX), y: origin.y + fragment.minY + 8,
+                    width: size.width, height: size.height)))
+        }
+        return frames
+    }
+
+    private func drawImagePreviews() {
+        for frame in imageFrames() where frame.rect.intersects(bounds) {
             let backing = NSBezierPath(
-                roundedRect: rect.insetBy(dx: -2, dy: -2), xRadius: 5, yRadius: 5)
+                roundedRect: frame.rect.insetBy(dx: -2, dy: -2), xRadius: 5, yRadius: 5)
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
             backing.fill()
-            image.draw(in: rect)
+            frame.image.draw(in: frame.rect)
         }
+    }
+
+    /// Clicking a rendered image toggles between its small size and full width.
+    private func handleImageClick(at point: NSPoint) -> Bool {
+        guard let frame = imageFrames().first(where: { $0.rect.contains(point) }) else {
+            return false
+        }
+        coordinator?.toggleExpandedImage(for: frame.span)
+        return true
     }
 
     private func drawQuoteBars(in dirtyRect: NSRect) {
@@ -2045,6 +2193,7 @@ final class MarkdownTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         if handleSlashMenuClick(at: point) { return }
         if handleCodeControlClick(at: point) { return }
+        if event.clickCount == 1, handleImageClick(at: point) { return }
         if let lm = layoutManager, let tc = textContainer {
             let origin = textContainerOrigin
             let p = NSPoint(x: point.x - origin.x, y: point.y - origin.y)

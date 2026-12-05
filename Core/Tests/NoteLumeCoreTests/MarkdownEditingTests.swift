@@ -307,6 +307,17 @@ import Testing
                 NSRange(location: 9, length: 2), touches: NSRange(location: 0, length: 10)))
     }
 
+    @Test func imageSizeIsReadFromTheAltText() {
+        let both = MarkdownEditing.imageSize(in: "![Image height=20 width=40px](media/a.png)\n")
+        #expect(both.width == 40 && both.height == 20)
+        let one = MarkdownEditing.imageSize(in: "![Photo WIDTH=120](media/a.png \"t\")")
+        #expect(one.width == 120 && one.height == nil)
+        for source in ["![Image](media/a.png)", "![width=0 height=abc](media/a.png)", "text"] {
+            let size = MarkdownEditing.imageSize(in: source)
+            #expect(size.width == nil && size.height == nil)
+        }
+    }
+
     @Test func imageDestinationIgnoresLineEndingAndOptionalTitle() {
         #expect(MarkdownEditing.imageDestination(in: "![Image](media/a.png)\n") == "media/a.png")
         #expect(MarkdownEditing.imageDestination(in: "![Image](media/a.png)\r\n") == "media/a.png")

@@ -36,7 +36,12 @@ Rules
 Pasted images are stored as PNG files in the notes folder's `media/` directory
 and referenced using relative Markdown paths such as
 `![image](media/<uuid>_<suffix>.png)`. Back up and sync that directory with the
-notes. The editor renders local PNG references under `media/`, not remote
+notes. Preview and the split preview pane render local PNG references inline,
+reserving space between the surrounding text. Edit mode shows the Markdown link.
+Images show as a thumbnail (up to 240pt tall); click one to toggle full width.
+Put `width=` and/or `height=` (points) in the alt text to set the size, for example
+`![Image width=120 height=80](media/<uuid>_<suffix>.png)`; one value keeps the aspect ratio.
+The editor renders local PNG references under `media/`, not remote
 images. Version-history snapshots contain Markdown text, not image data;
 permanently deleting a note also removes its associated PNG files.
 

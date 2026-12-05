@@ -305,6 +305,197 @@ import Testing
         }
     }
 
+    @Test func previewImagesReserveSpaceAndEditKeepsMarkdown() async throws {
+        try await withFixture { root, _ in
+            let media = root.appendingPathComponent("media")
+            try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 120, pixelsHigh: 180,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            let red = NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1)
+            for y in 0..<180 {
+                for x in 0..<120 { bitmap.setColor(red, atX: x, y: y) }
+            }
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: media.appendingPathComponent("test.png"))
+            let text = "Before\n![Image](media/test.png)\nAfter\n"
+            let imageRange = (text as NSString).range(of: "![Image](media/test.png)")
+            let afterRange = (text as NSString).range(of: "After")
+            for (mode, readOnly) in [(EditorMode.source, false), (.visual, false), (.visual, true)] {
+                let editor = MarkdownEditor(
+                    text: text, revision: 0, mode: mode, textColor: .white,
+                    labels: [], notesDirectory: root, searchQuery: "", searchRequest: 0,
+                    isPreview: readOnly,
+                    onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+                    onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+                    onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
+                    onFind: {})
+                let hosting = host(editor, width: 400, height: 600, visible: true)
+                try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
+                let view = try #require(views(MarkdownTextView.self, in: hosting).first)
+                view.coordinator?.restyle(force: true)
+                let storage = try #require(view.textStorage)
+                let layout = try #require(view.layoutManager)
+                let container = try #require(view.textContainer)
+                layout.ensureLayout(for: container)
+                let imageGlyphs = layout.glyphRange(forCharacterRange: imageRange, actualCharacterRange: nil)
+                let imageRect = layout.lineFragmentRect(forGlyphAt: imageGlyphs.location, effectiveRange: nil)
+                let afterGlyphs = layout.glyphRange(forCharacterRange: afterRange, actualCharacterRange: nil)
+                let afterRect = layout.lineFragmentRect(forGlyphAt: afterGlyphs.location, effectiveRange: nil)
+                let pixels = try #require(NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 600,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                let context = try #require(NSGraphicsContext(bitmapImageRep: pixels))
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                view.draw(view.bounds)
+                NSGraphicsContext.restoreGraphicsState()
+                var hasRedImage = false
+                for y in stride(from: 0, to: pixels.pixelsHigh, by: 10) {
+                    for x in stride(from: 0, to: pixels.pixelsWide, by: 10) {
+                        if let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                            color.redComponent > 0.9, color.greenComponent < 0.1,
+                            color.blueComponent < 0.1 {
+                            hasRedImage = true
+                        }
+                    }
+                }
+                #expect(view.string == text)
+                #expect(hasRedImage == (mode == .visual))
+                if mode == .visual {
+                    #expect(storage.attribute(.qnHidden, at: imageRange.location + 1, effectiveRange: nil) != nil)
+                    #expect(imageRect.height >= 196)
+                    #expect(afterRect.minY >= imageRect.minY + 196)
+                } else {
+                    #expect(storage.attribute(.qnHidden, at: imageRange.location, effectiveRange: nil) == nil)
+                    #expect(imageRect.height < 196)
+                    #expect(view.isEditable)
+                }
+            }
+        }
+    }
+
+    @Test func imageSizeComesFromAltTextAndClickTogglesFullSize() async throws {
+        try await withFixture { root, _ in
+            let media = root.appendingPathComponent("media")
+            try FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 400,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            try #require(bitmap.representation(using: .png, properties: [:]))
+                .write(to: media.appendingPathComponent("a.png"))
+            let text = "![Image width=60 height=40](media/a.png)\n![Image](media/a.png)\nEnd"
+            let editor = MarkdownEditor(
+                text: text, revision: 0, mode: .visual, textColor: .white,
+                labels: [], notesDirectory: root, searchQuery: "", searchRequest: 0,
+                onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+                onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+                onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
+                onFind: {})
+            let hosting = host(editor, width: 500, height: 800, visible: true)
+            try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
+            let view = try #require(views(MarkdownTextView.self, in: hosting).first)
+            let layout = try #require(view.layoutManager)
+            let container = try #require(view.textContainer)
+            func lineHeight(_ needle: String) -> CGFloat {
+                let range = (view.string as NSString).range(of: needle)
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                return layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).height
+            }
+            view.coordinator?.restyle(force: true)
+            layout.ensureLayout(for: container)
+            #expect(abs(lineHeight("![Image width=60") - 59) < 1)   // 40 tall + 16 padding + 3 paragraph spacing
+            #expect(abs(lineHeight("![Image](") - 259) < 1)         // default thumbnail cap of 240
+
+            // Shrinking the view re-lays out image lines without any other edit.
+            view.setFrameSize(NSSize(width: 150, height: view.frame.height))
+            try await eventually {
+                layout.ensureLayout(for: container)
+                return abs(lineHeight("![Image](") - 259) > 1
+            }
+
+            let span = try #require(view.coordinator?.imageSpans.last)
+            view.setFrameSize(NSSize(width: 500, height: view.frame.height))
+            view.coordinator?.toggleExpandedImage(for: span)
+            layout.ensureLayout(for: container)
+            #expect(lineHeight("![Image](") > 259)                  // full width: taller than the thumbnail
+        }
+    }
+
+    @Test func wideTablesShrinkToTheViewAndWrapTextInsideCells() async throws {
+        let long = "This is a long cell that cannot fit"
+        let text = "Intro\n\n| Header | Header |\n| --- | --- |\n| \(long) | \(long) |\n\nEnd"
+        let editor = MarkdownEditor(
+            text: text, revision: 0, mode: .visual, textColor: .white,
+            labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
+            onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+            onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+            onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
+            onFind: {})
+        let hosting = host(editor, width: 300, height: 400, visible: true)
+        try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
+        let view = try #require(views(MarkdownTextView.self, in: hosting).first)
+        view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        view.coordinator?.restyle(force: true)
+        let table = try #require(view.coordinator?.renderedTables.first)
+        let container = try #require(view.textContainer)
+        let layout = try #require(view.layoutManager)
+        let available = container.size.width - 2 * container.lineFragmentPadding
+        #expect(table.columnWidths.reduce(0, +) <= available + 0.5)
+        #expect(view.string == text)
+
+        // The long row reserves several lines of height, and its text is drawn wrapped inside the cell.
+        let rowRange = (text as NSString).range(of: "| \(long) |")
+        layout.ensureLayout(for: container)
+        let glyphs = layout.glyphRange(forCharacterRange: rowRange, actualCharacterRange: nil)
+        var used = NSRect.zero
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, usedRect, _, _, _ in used = usedRect }
+        let wrapped = try #require(table.wrappedCells?.last?.first)
+        let cellWidth = table.columnWidths[0] - 2 * table.cellPadding
+        let wrappedHeight = wrapped.boundingRect(
+            with: NSSize(width: cellWidth, height: CGFloat.greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        let oneLine = wrapped.boundingRect(
+            with: NSSize(width: 10_000, height: CGFloat.greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        #expect(wrappedHeight > oneLine * 1.5)
+        #expect(used.height >= wrappedHeight - 1)
+
+        // White text pixels must appear low in the row, i.e. on a wrapped line, inside the first column.
+        let pixels = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 400,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let bitmapContext = try #require(NSGraphicsContext(bitmapImageRep: pixels)).cgContext
+        bitmapContext.translateBy(x: 0, y: 400)
+        bitmapContext.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmapContext, flipped: true)
+        view.draw(view.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let origin = view.textContainerOrigin
+        let lowTop = Int(origin.y + used.minY + oneLine * 1.2)
+        let lowBottom = Int(origin.y + used.maxY)
+        var textPixels = 0
+        for y in lowTop..<max(lowTop + 1, lowBottom) {
+            for x in Int(origin.x)..<Int(origin.x + table.columnWidths[0]) {
+                if let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                    color.alphaComponent > 0.5, color.redComponent > 0.8, color.greenComponent > 0.8 {
+                    textPixels += 1
+                }
+            }
+        }
+        #expect(textPixels > 10)
+
+        view.setFrameSize(NSSize(width: 900, height: view.frame.height))
+        try await eventually {
+            (view.coordinator?.renderedTables.first?.columnWidths.reduce(0, +) ?? 0) > available + 50
+        }
+    }
+
     @Test func taskItemsShowACustomBoxInsteadOfTheListDash() async throws {
         let text = "- [ ] open\n- [x] done\n- plain"
         let editor = MarkdownEditor(

@@ -118,6 +118,28 @@ public enum MarkdownEditing {
         return String(destination.split(separator: " ", maxSplits: 1).first ?? "")
     }
 
+    /// Display size requested in the alt text, e.g. `![Image width=120 height=80](media/a.png)`.
+    /// A missing dimension keeps the image's aspect ratio; values are in points ("px" is accepted).
+    public static func imageSize(in source: String) -> (width: Double?, height: Double?) {
+        let markdown = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard markdown.hasPrefix("!["), let delimiter = markdown.range(of: "](") else {
+            return (nil, nil)
+        }
+        let alt = markdown[markdown.index(markdown.startIndex, offsetBy: 2)..<delimiter.lowerBound]
+        var width: Double?
+        var height: Double?
+        for token in alt.split(whereSeparator: \.isWhitespace) {
+            let lowered = token.lowercased()
+            let key = lowered.prefix { $0 != "=" }
+            guard key == "width" || key == "height", lowered.contains("=") else { continue }
+            var number = lowered.drop { $0 != "=" }.dropFirst()
+            if number.hasSuffix("px") { number = number.dropLast(2) }
+            guard let value = Double(number), value >= 1, value <= 10_000 else { continue }
+            if key == "width" { width = value } else { height = value }
+        }
+        return (width, height)
+    }
+
     public static func selection(_ selection: NSRange, touches range: NSRange) -> Bool {
         if selection.length == 0 { return NSLocationInRange(selection.location, range) }
         return NSIntersectionRange(selection, range).length > 0
