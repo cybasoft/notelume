@@ -654,13 +654,9 @@ struct MarkdownEditor: NSViewRepresentable {
                     storage.addAttribute(.qnHidden, value: true, range: span.range)
                     newHidden.append(span.range)
                 }
-                if visual, case .image = span.kind, localImage(for: span) != nil {
-                    let line = ns.lineRange(for: span.range)
-                    let touching = !parent.isPreview && MarkdownEditing.selection(sel, touches: line)
-                    if !touching {
-                        storage.addAttribute(.qnHidden, value: true, range: span.range)
-                        newHidden.append(span.range)
-                    }
+                if visual, parent.isPreview, case .image = span.kind, localImage(for: span) != nil {
+                    storage.addAttribute(.qnHidden, value: true, range: span.range)
+                    newHidden.append(span.range)
                 }
             }
             if visual {
@@ -793,7 +789,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 storage.addAttributes(attrs, range: r)
             case .image:
                 setColor(.secondaryLabelColor, in: storage, range: r)
-                if visual, let image = localImage(for: span), let tv = textView {
+                if visual, parent.isPreview, let image = localImage(for: span), let tv = textView {
                     let maxWidth = max(100, tv.bounds.width - 40)
                     let ratio = min(
                         maxWidth / max(image.size.width, 1), 240 / max(image.size.height, 1), 1)
@@ -1416,27 +1412,28 @@ final class MarkdownTextView: NSTextView {
     }
 
     private func drawImagePreviews() {
-        guard let layoutManager, let textContainer, let coordinator else { return }
+        guard let layoutManager, let textContainer, let coordinator, coordinator.parent.isPreview
+        else { return }
         let ns = string as NSString
         let origin = textContainerOrigin
         for span in coordinator.imageSpans where NSMaxRange(span.range) <= ns.length {
             guard let image = coordinator.localImage(for: span) else { continue }
             let line = ns.lineRange(for: span.range)
-            guard coordinator.parent.isPreview
-                || !MarkdownEditing.selection(selectedRange(), touches: line) else { continue }
             let glyphs = layoutManager.glyphRange(
                 forCharacterRange: line, actualCharacterRange: nil)
-            var lineRect: NSRect?
-            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, _, _ in
-                lineRect = lineRect.map { $0.union(rect) } ?? rect
+            // The fragment rect includes paragraphSpacingBefore (the space reserved for the image); the used rect starts below it.
+            var fragment: (rect: NSRect, used: NSRect)?
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, used, _, _, stop in
+                fragment = (rect, used)
+                stop.pointee = true
             }
-            guard let lineRect else { continue }
+            guard let fragment else { continue }
             let maximum = max(80, bounds.width - 36)
             let scale = min(maximum / max(image.size.width, 1), 240 / max(image.size.height, 1), 1)
             let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
             let rect = NSRect(
-                x: max(16, origin.x + lineRect.minX),
-                y: origin.y + lineRect.minY - size.height - 8,
+                x: max(16, origin.x + fragment.used.minX),
+                y: origin.y + max(fragment.rect.minY, fragment.used.minY - size.height - 8),
                 width: size.width, height: size.height)
             guard rect.intersects(bounds) else { continue }
             let backing = NSBezierPath(
