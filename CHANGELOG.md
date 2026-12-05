@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to NoteLume are listed here. Versions follow
+[semantic versioning](https://semver.org/).
+
+## 1.0.3
+
+### New
+
+- **Edit / Split / Preview.** Every note has tabs for raw Markdown, a rendered
+  preview you can still edit, or both side by side. The eye toggle is gone, and
+  each note remembers whether it opens in Edit or Preview.
+- **Formatting toolbar and outline.** Headings, bold, italic, strikethrough,
+  code, link, list, task, table and quote buttons, plus an Outline menu that
+  jumps to any heading.
+- **Accent color mode.** The app window can use a note's color as an accent on
+  the neutral dark theme (title bar, active tab, reminder chip, Markdown marks,
+  H1, links and code strings) instead of coloring the whole window. The color
+  popover has an Off / Accent / Full switch, eight swatches and a contrast
+  readout. The app window defaults to Accent; note windows default to Full.
+- **Dark theme.** A deep indigo radial gradient backs the library and the menu
+  bar window. Light appearance keeps the system colors.
+- **Library redesign.** A tile grid with Recent, Pinned, Colored and Has
+  reminder filters, a sidebar with counts, and a search field with a ⌘K hint.
+- **App window.** Sidebar, notes list and editor side by side, with up and down
+  arrows to move through notes and a focus mode (⌘⌃S) that hides the sidebars.
+- **Menu bar window.** A split New note button with a New Sticky Note option, a
+  Browse all button, and a search field that starts a note from what you typed
+  when you press Return. Upcoming reminders show a countdown such as "in 7h".
+  The list shows reminders and recent notes.
+- **Checklist shortcut.** Typing `[]` at the start of a line turns it into a
+  task item.
+- **Image paste.** Paste an image from the clipboard or copy one from Finder
+  into a note.
+
+### Changed
+
+- "Labels" are now "Tags" everywhere in the app.
+- Task items in the rendered view show a custom checkbox instead of a dash and
+  the system checkbox.
+- Note windows show the title on its own large bold line above the tags.
+- Sidebar "Upcoming Reminders" is now "Reminders".
+
+### Fixed
+
+- Creating a note while viewing a tag no longer jumps back to All Notes.
+- Headings in the rendered view no longer leave blank space where the `#`
+  marks were.
+- The menu bar list no longer collapses to a single row before you search.
+
+## 1.0.2
+
+- Improved table support.
+- Updated documentation.
+
+## 1.0.1 and 1.0.0
+
+See the [GitHub releases](https://github.com/cybasoft/notelume/releases).
