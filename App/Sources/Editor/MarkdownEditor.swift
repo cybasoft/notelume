@@ -664,6 +664,17 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
             }
             if visual {
+                let boxStarts = Set(checkboxSpans.map(\.range.location))
+                for span in cachedSpans {
+                    guard case .listMarker = span.kind, NSMaxRange(span.range) <= storage.length else { continue }
+                    // A task item shows its box instead of the "-" (or "1.") in front of it.
+                    var next = NSMaxRange(span.range)
+                    while next < ns.length, ns.character(at: next) == 0x20 { next += 1 }
+                    if boxStarts.contains(next) {
+                        storage.addAttribute(.qnHidden, value: true, range: span.range)
+                        newHidden.append(span.range)
+                    }
+                }
                 for span in checkboxSpans where NSMaxRange(span.range) <= storage.length {
                     setColor(.clear, in: storage, range: span.range)
                 }
@@ -1032,6 +1043,48 @@ struct MarkdownEditor: NSViewRepresentable {
     }
 }
 
+/// A task box drawn by the editor instead of the system checkbox: a rounded outline in the note's accent
+/// (or text) color, with a tick inside when checked.
+final class CheckboxButton: NSButton {
+    var isChecked = false { didSet { if isChecked != oldValue { needsDisplay = true } } }
+    var tint: NSColor = .textColor { didSet { if tint != oldValue { needsDisplay = true } } }
+
+    init(target: AnyObject?, action: Selector) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        title = ""
+        isBordered = false
+        setButtonType(.momentaryChange)
+        setAccessibilityRole(.checkBox)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var acceptsFirstResponder: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 4.5, yRadius: 4.5)
+        if isChecked {
+            tint.withAlphaComponent(0.16).setFill()
+            box.fill()
+        }
+        tint.withAlphaComponent(isChecked ? 0.45 : 0.7).setStroke()
+        box.lineWidth = 1.5
+        box.stroke()
+        guard isChecked else { return }
+        let tick = NSBezierPath()
+        tick.move(to: NSPoint(x: bounds.minX + 5.2, y: bounds.midY))
+        tick.line(to: NSPoint(x: bounds.minX + 8, y: bounds.midY + (isFlipped ? 3 : -3)))
+        tick.line(to: NSPoint(x: bounds.maxX - 5, y: bounds.midY + (isFlipped ? -3.5 : 3.5)))
+        tick.lineWidth = 1.8
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        tint.withAlphaComponent(0.9).setStroke()
+        tick.stroke()
+    }
+}
+
 struct EditorPasteNotice {
     let hasFormatting: Bool
     let tagCount: Int
@@ -1078,7 +1131,7 @@ final class MarkdownTextView: NSTextView {
     private var slashMenu: SlashMenuState?
     private weak var observedWindow: NSWindow?
     private var resignKeyObserver: NSObjectProtocol?
-    private var checkboxButtons: [Int: NSButton] = [:]
+    private var checkboxButtons: [Int: CheckboxButton] = [:]
     private lazy var copyButton: NSButton = {
         let button = NSButton(
             image: NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy code")!,
@@ -1139,19 +1192,19 @@ final class MarkdownTextView: NSTextView {
             guard frame.intersects(visibleRect) else { continue }
             let location = span.range.location
             locations.insert(location)
-            let button: NSButton
+            let button: CheckboxButton
             if let existing = checkboxButtons[location] {
                 button = existing
             } else {
-                button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleCheckbox(_:)))
-                button.controlSize = .small
+                button = CheckboxButton(target: self, action: #selector(toggleCheckbox(_:)))
                 button.tag = location
                 checkboxButtons[location] = button
                 addSubview(button)
             }
             button.frame = frame
             button.isEnabled = !coordinator.parent.isPreview
-            button.state = checked ? .on : .off
+            button.isChecked = checked
+            button.tint = coordinator.parent.accent ?? coordinator.appliedTextColor
             let line = text.lineRange(for: span.range)
             let label = text.substring(with: NSRange(location: NSMaxRange(span.range), length: NSMaxRange(line) - NSMaxRange(span.range)))
                 .trimmingCharacters(in: .whitespacesAndNewlines)

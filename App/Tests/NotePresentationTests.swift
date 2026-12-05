@@ -305,6 +305,30 @@ import Testing
         }
     }
 
+    @Test func taskItemsShowACustomBoxInsteadOfTheListDash() async throws {
+        let text = "- [ ] open\n- [x] done\n- plain"
+        let editor = MarkdownEditor(
+            text: text, revision: 0, mode: .visual, textColor: .white,
+            labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
+            onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+            onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+            onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
+            onFind: {})
+        let hosting = host(editor, width: 400, height: 200, visible: true)
+        try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
+        let textView = try #require(views(MarkdownTextView.self, in: hosting).first)
+        textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        try await eventually { !views(CheckboxButton.self, in: hosting).isEmpty }
+        let storage = try #require(textView.textStorage)
+        #expect(storage.attribute(.qnHidden, at: 0, effectiveRange: nil) != nil)   // "-" before "[ ]"
+        #expect(storage.attribute(.qnHidden, at: 11, effectiveRange: nil) != nil)  // "-" before "[x]"
+        let plain = (text as NSString).range(of: "- plain").location
+        #expect(storage.attribute(.qnHidden, at: plain, effectiveRange: nil) == nil)
+        let boxes = views(CheckboxButton.self, in: hosting)
+        #expect(boxes.count == 2)
+        #expect(Set(boxes.map(\.isChecked)) == [true, false])
+    }
+
     @Test func appWindowUsesTheNoteColorAsAccentAndNoteWindowsColorEverything() async throws {
         try await withEditor(markdown: false) { hosting in
             let editor = try #require(views(MarkdownTextView.self, in: hosting).first)
