@@ -274,6 +274,9 @@ final class AppModel {
                 let note = try await store.create(
                     body: body, labels: effectiveLabels, sticky: effectiveSticky, color: color,
                     textColor: textColor, markdown: markdown)
+                // The store's change event arrives later; without this the new note looks absent from the
+                // current filter and openNote would jump back to All Notes.
+                refresh()
                 if open { openNote(note.document.metadata.id) }
             } catch { lastError = error.localizedDescription }
         }

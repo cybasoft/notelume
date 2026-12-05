@@ -282,6 +282,29 @@ import Testing
         }
     }
 
+    @Test func newNoteStaysInTheCurrentTagFilter() async throws {
+        try await withFixture { root, _ in
+            let notes = root.appendingPathComponent("notes"), support = root.appendingPathComponent("support")
+            try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let store = try NoteStore(notesDirectory: notes, supportDirectory: support)
+            try store.index.setSetting("spotlightEnabled", "0")
+            try await store.create(body: "Existing", labels: ["work"], title: "Existing")
+            let model = AppModel()
+            await model.attach(store, notesDirectory: notes)
+            model.settings?.noteOpenMode = .library
+            model.selection = .label("work")
+            model.createNote()
+            try await eventually { model.selectedNoteID != nil }
+            #expect(model.selection == .label("work"))
+            #expect(model.hits.count == 2)
+            model.createNote()
+            try await eventually { model.hits.count == 3 }
+            #expect(model.selection == .label("work"))
+            await store.stop()
+        }
+    }
+
     @Test func appWindowUsesTheNoteColorAsAccentAndNoteWindowsColorEverything() async throws {
         try await withEditor(markdown: false) { hosting in
             let editor = try #require(views(MarkdownTextView.self, in: hosting).first)
