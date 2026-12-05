@@ -3,7 +3,7 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
-## 1.0.4
+## 1.0.5
 
 ### New
 
@@ -13,7 +13,7 @@ All notable changes to NoteLume are listed here. Versions follow
   Split preview pane) to open the note.
 - Sorting added to main window
 
-## 1.0.3
+## 1.0.4
 
 ### New
 
