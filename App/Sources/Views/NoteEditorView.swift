@@ -19,6 +19,8 @@ struct NoteEditorView: View {
     @State private var showFindBar = false
     @State private var findQuery = ""
     @State private var findRequest = 0
+    @State private var showReplace = false
+    @State private var replaceText = ""
     @State private var editingTitle = false
     @State private var titleDraft = ""
     @State private var isRawViewActive = false
@@ -276,8 +278,9 @@ struct NoteEditorView: View {
                     }
                 },
                 onImageAdded: { showToast("Image added") },
-                onFind: {
+                onFind: { replace in
                     showFindBar = true
+                    if replace { showReplace = true }
                     DispatchQueue.main.async { findFocused = true }
                 }
             )
@@ -397,7 +400,37 @@ struct NoteEditorView: View {
     }
 
     private var findBar: some View {
+        VStack(spacing: 4) {
+            findRow
+            if showReplace { replaceRow }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+    }
+
+    private var replaceRow: some View {
         HStack(spacing: 6) {
+            TextField("Replace with", text: $replaceText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { editorController.replaceCurrent(query: findQuery, with: replaceText) }
+                .accessibilityLabel("Replace with")
+            Button("Replace") { editorController.replaceCurrent(query: findQuery, with: replaceText) }
+                .disabled(findMatchCount == 0)
+            Button("Replace All") {
+                let count = editorController.replaceAll(query: findQuery, with: replaceText)
+                if count > 0 { showToast(count == 1 ? "1 replacement" : "\(count) replacements") }
+            }
+            .disabled(findMatchCount == 0)
+        }
+    }
+
+    private var findRow: some View {
+        HStack(spacing: 6) {
+            Button {
+                showReplace.toggle()
+            } label: {
+                Image(systemName: showReplace ? "chevron.down" : "chevron.right")
+            }
+            .buttonStyle(.plain).help("Show replace").accessibilityLabel("Show replace")
             TextField("Find in note", text: $findQuery)
                 .textFieldStyle(.roundedBorder)
                 .focused($findFocused)
@@ -421,7 +454,6 @@ struct NoteEditorView: View {
             Button(action: closeFind) { Image(systemName: "xmark") }
                 .buttonStyle(.plain).help("Close find").accessibilityLabel("Close find")
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
     }
 
     private var findMatchCount: Int {
@@ -430,7 +462,9 @@ struct NoteEditorView: View {
 
     private func closeFind() {
         showFindBar = false
+        showReplace = false
         findQuery = ""
+        replaceText = ""
         findFocused = false
     }
 

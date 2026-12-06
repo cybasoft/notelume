@@ -25,6 +25,31 @@ final class MarkdownEditorController {
         textView.scrollRangeToVisible(range)
     }
 
+    /// Replaces the selected match and selects the next one; with nothing matching selected, just selects the next.
+    func replaceCurrent(query: String, with replacement: String) {
+        guard let textView, !query.isEmpty else { return }
+        var from = textView.selectedRange().location
+        if let edit = MarkdownEditing.replaceSelectedMatch(
+            in: textView.string, selection: textView.selectedRange(), query: query,
+            replacement: replacement)
+        {
+            textView.apply(edit)
+            from = edit.selection.location
+        }
+        textView.coordinator?.selectSearchMatch(atOrAfter: from)
+    }
+
+    /// Returns how many matches were replaced.
+    @discardableResult
+    func replaceAll(query: String, with replacement: String) -> Int {
+        guard let textView,
+            let result = MarkdownEditing.replaceAllMatches(
+                in: textView.string, query: query, replacement: replacement)
+        else { return 0 }
+        textView.apply(result.edit)
+        return result.count
+    }
+
     func perform(_ action: Action) {
         guard let textView else { return }
         let text = textView.string
@@ -116,7 +141,7 @@ struct MarkdownEditor: NSViewRepresentable {
     let onChooseNote: (@escaping (UUID, String) -> Void) -> Void
     let onOpenNote: (UUID) -> Void
     let onImageAdded: () -> Void
-    let onFind: () -> Void
+    let onFind: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -320,6 +345,20 @@ struct MarkdownEditor: NSViewRepresentable {
                 activeSearchIndex = -1
                 restyle(force: true)
             }
+        }
+
+        func selectSearchMatch(atOrAfter location: Int) {
+            searchMatches = MarkdownEditing.searchMatches(
+                in: textView?.string ?? "", query: parent.searchQuery)
+            guard !searchMatches.isEmpty else {
+                activeSearchIndex = -1
+                restyle(force: false)
+                return
+            }
+            activeSearchIndex = searchMatches.firstIndex { $0.location >= location } ?? 0
+            textView?.setSelectedRange(searchMatches[activeSearchIndex])
+            textView?.scrollRangeToVisible(searchMatches[activeSearchIndex])
+            restyle(force: false)
         }
 
         private func moveToSearchResult(direction: Int) {
@@ -2275,7 +2314,11 @@ final class MarkdownTextView: NSTextView {
         }
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if modifiers == .command, key.lowercased() == "f" {
-            coordinator?.parent.onFind()
+            coordinator?.parent.onFind(false)
+            return true
+        }
+        if modifiers == [.command, .option], key.lowercased() == "f" || key == "ƒ" {
+            coordinator?.parent.onFind(true)
             return true
         }
         if modifiers == .command || modifiers == .control,

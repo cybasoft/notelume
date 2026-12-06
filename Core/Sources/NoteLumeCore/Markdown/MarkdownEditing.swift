@@ -127,6 +127,39 @@ public enum MarkdownEditing {
         return matches
     }
 
+    /// Replaces the selection when it is exactly a match of `query` (case-insensitive); nil otherwise.
+    public static func replaceSelectedMatch(
+        in text: String, selection: NSRange, query: String, replacement: String
+    ) -> TextEdit? {
+        let ns = text as NSString
+        guard !query.isEmpty, selection.length > 0, NSMaxRange(selection) <= ns.length,
+            ns.substring(with: selection).compare(query, options: .caseInsensitive) == .orderedSame
+        else { return nil }
+        return TextEdit(
+            range: selection, replacement: replacement,
+            selection: NSRange(
+                location: selection.location + (replacement as NSString).length, length: 0))
+    }
+
+    /// One edit spanning the first to the last match, so a single undo reverts the whole replacement.
+    public static func replaceAllMatches(
+        in text: String, query: String, replacement: String
+    ) -> (edit: TextEdit, count: Int)? {
+        let matches = searchMatches(in: text, query: query)
+        guard let first = matches.first, let last = matches.last else { return nil }
+        let ns = text as NSString
+        var output = ""
+        var cursor = first.location
+        for match in matches {
+            output += ns.substring(with: NSRange(location: cursor, length: match.location - cursor))
+            output += replacement
+            cursor = NSMaxRange(match)
+        }
+        let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+        let end = first.location + (output as NSString).length
+        return (TextEdit(range: range, replacement: output, selection: NSRange(location: end, length: 0)), matches.count)
+    }
+
     public static func imageDestination(in source: String) -> String? {
         let markdown = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard markdown.hasPrefix("!["), markdown.hasSuffix(")"),

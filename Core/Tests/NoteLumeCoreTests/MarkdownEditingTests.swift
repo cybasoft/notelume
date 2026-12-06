@@ -300,6 +300,22 @@ import Testing
         #expect(MarkdownEditing.slashCommands(matching: "missing").isEmpty)
     }
 
+    @Test func replacesMatchesCaseInsensitively() throws {
+        let text = "Foo \u{1F600} foo, bar FOO"
+        let all = try #require(MarkdownEditing.replaceAllMatches(in: text, query: "foo", replacement: "x"))
+        #expect(all.count == 3)
+        #expect(apply(all.edit, to: text).0 == "x \u{1F600} x, bar x")
+        #expect(all.edit.selection.location == all.edit.range.location + all.edit.replacement.utf16.count)
+        #expect(MarkdownEditing.replaceAllMatches(in: text, query: "zzz", replacement: "x") == nil)
+        #expect(MarkdownEditing.replaceAllMatches(in: text, query: "", replacement: "x") == nil)
+        let one = try #require(MarkdownEditing.replaceSelectedMatch(
+            in: text, selection: NSRange(location: 0, length: 3), query: "foo", replacement: "quux"))
+        #expect(apply(one, to: text).0 == "quux \u{1F600} foo, bar FOO")
+        #expect(one.selection == NSRange(location: 4, length: 0))
+        #expect(MarkdownEditing.replaceSelectedMatch(
+            in: text, selection: NSRange(location: 0, length: 2), query: "foo", replacement: "x") == nil)
+    }
+
     @Test func searchMatchesIncludeCodeAndUseUtf16Ranges() {
         let text = "a😀 Foo\n```swift\nfoo\n```"
         let matches = MarkdownEditing.searchMatches(in: text, query: "foo")

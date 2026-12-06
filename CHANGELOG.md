@@ -11,6 +11,9 @@ All notable changes to NoteLume are listed here. Versions follow
   a link to it. The link shows the note's title, and you can change it by
   editing the text between the brackets. ⌘-click a link (or click it in the
   Split preview pane) to open the note.
+- **Find and replace.** The find bar (⌘F) has a replace row, opened with the
+  arrow beside the field or with ⌥⌘F. Replace swaps the selected match and moves
+  to the next one; Replace All swaps every match in one undoable step.
 - Sorting added to main window
 
 ## 1.0.4
