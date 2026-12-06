@@ -702,7 +702,7 @@ struct MarkdownEditor: NSViewRepresentable {
             for span in cachedSpans { style(span, in: storage, base: base) }
             layoutTables(tables, in: storage, hidden: &newHidden)
 
-            // Most syntax markers retain their metrics so selection changes cannot reflow the note.
+            // Collapse inline syntax off the edited line; block markers keep their layout metrics.
             for span in cachedSpans {
                 for r in span.syntax where NSMaxRange(r) <= storage.length {
                     if visual, case .checkbox = span.kind { continue }
@@ -721,16 +721,6 @@ struct MarkdownEditor: NSViewRepresentable {
                         let touching = !parent.isPreview && MarkdownEditing.selection(sel, touches: lines)
                         if touching {
                             setColor(syntaxColor, in: storage, range: r)
-                        } else if parent.isPreview && !rawCode && {
-                            switch span.kind {
-                            case .heading, .strong, .emphasis, .strikethrough, .inlineCode, .link:
-                                return true
-                            default:
-                                return false
-                            }
-                        }() {
-                            storage.addAttribute(.qnHidden, value: true, range: r)
-                            newHidden.append(r)
                         } else if collapsesWhenIdle(span.kind) {
                             storage.addAttribute(.qnHidden, value: true, range: r)
                             newHidden.append(r)
@@ -802,7 +792,7 @@ struct MarkdownEditor: NSViewRepresentable {
         /// Syntax of these spans takes no space once the caret leaves the line.
         private func collapsesWhenIdle(_ kind: MarkdownSpan.Kind) -> Bool {
             switch kind {
-            case .heading, .link: true
+            case .heading, .strong, .emphasis, .strikethrough, .inlineCode, .link: true
             default: false
             }
         }

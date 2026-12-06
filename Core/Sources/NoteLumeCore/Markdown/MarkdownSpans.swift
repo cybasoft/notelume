@@ -161,20 +161,32 @@ public enum MarkdownAnalyzer {
 
         mutating func visitStrong(_ strong: Strong) {
             if let r = nsRange(strong), r.length >= 4 {
-                spans.append(.init(kind: .strong, range: r, syntax: [
-                    NSRange(location: r.location, length: 2),
-                    NSRange(location: NSMaxRange(r) - 2, length: 2)]))
+                spans.append(.init(kind: .strong, range: r, syntax: emphasisSyntax(strong, in: r, width: 2)))
             }
             descendInto(strong)
         }
 
         mutating func visitEmphasis(_ emphasis: Emphasis) {
             if let r = nsRange(emphasis), r.length >= 2 {
-                spans.append(.init(kind: .emphasis, range: r, syntax: [
-                    NSRange(location: r.location, length: 1),
-                    NSRange(location: NSMaxRange(r) - 1, length: 1)]))
+                spans.append(.init(kind: .emphasis, range: r, syntax: emphasisSyntax(emphasis, in: r, width: 1)))
             }
             descendInto(emphasis)
+        }
+
+        private func emphasisSyntax(_ markup: Markup, in range: NSRange, width: Int) -> [NSRange] {
+            // cmark gives nested emphasis in `***text***` the same source range.
+            var offset = 0
+            var parent = markup.parent
+            while let ancestor = parent, nsRange(ancestor) == range {
+                if ancestor is Strong { offset += 2 }
+                if ancestor is Emphasis { offset += 1 }
+                parent = ancestor.parent
+            }
+            guard range.length >= 2 * (offset + width) else { return [] }
+            return [
+                NSRange(location: range.location + offset, length: width),
+                NSRange(location: NSMaxRange(range) - offset - width, length: width),
+            ]
         }
 
         mutating func visitStrikethrough(_ s: Strikethrough) {

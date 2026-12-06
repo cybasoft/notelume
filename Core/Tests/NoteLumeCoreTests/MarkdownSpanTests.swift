@@ -36,6 +36,13 @@ import Testing
         #expect(text(s, spans[1].syntax[0]) == "### ")
     }
 
+    @Test func nestedEmphasisMarkersAreFullyCovered() {
+        let source = "***First***"
+        let spans = MarkdownAnalyzer.spans(in: source)
+        let hidden = Set(spans.flatMap(\.syntax).flatMap { $0.location..<NSMaxRange($0) })
+        #expect(hidden == Set([0, 1, 2, 8, 9, 10]), "\(spans)")
+    }
+
     @Test func linkSyntaxHidesBracketsAndURL() {
         let s = "see [the docs](https://example.com/x) now"
         let link = find(MarkdownAnalyzer.spans(in: s)) {

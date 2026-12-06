@@ -3,6 +3,14 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Hidden bold, italic, strikethrough and inline-code markers no longer leave
+  padding around text in editable Preview. Nested bold/italic markers collapse
+  fully, and moving the caret onto the line still reveals the Markdown for editing.
+
 ## 1.0.5
 
 ### New

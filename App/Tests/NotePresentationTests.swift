@@ -105,8 +105,9 @@ import Testing
                 isPreview: preview,
                 onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
                 onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-                onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-                onFind: {})
+                onPasteImage: { _, _ in }, onChooseImage: { _ in },
+                onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+                onFind: { _ in })
         }
         let coordinator = editor(preview: true).makeCoordinator()
         let storage = NSTextStorage()
@@ -137,8 +138,9 @@ import Testing
                 labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
                 onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
                 onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-                onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-                onFind: {})
+                onPasteImage: { _, _ in }, onChooseImage: { _ in },
+                onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+                onFind: { _ in })
         }
         let coordinator = editor(mode: .visual).makeCoordinator()
         let storage = NSTextStorage()
@@ -182,6 +184,74 @@ import Testing
         coordinator.sync(text: text, revision: 0)
         #expect(xPosition(of: "First") > xPosition(of: "Body"))
         #expect(storage.attribute(.qnHidden, at: 0, effectiveRange: nil) == nil)
+    }
+
+    @Test(arguments: ["**First**", "*First*", "~~First~~", "`First`", "***First***"])
+    func previewInlineFormattingDoesNotAddPadding(_ markdown: String) throws {
+        let text = "\(markdown) tail\nBody"
+        let editor = MarkdownEditor(
+            text: text, revision: 0, mode: .visual, textColor: .black,
+            labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
+            onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+            onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+            onPasteImage: { _, _ in }, onChooseImage: { _ in },
+            onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+            onFind: { _ in })
+        let coordinator = editor.makeCoordinator()
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 500, height: 500))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        let textView = MarkdownTextView(
+            frame: NSRect(x: 0, y: 0, width: 500, height: 500), textContainer: container)
+        textView.delegate = coordinator
+        layout.delegate = coordinator
+        textView.coordinator = coordinator
+        coordinator.attach(textView)
+        coordinator.load(text: text, revision: 0)
+        let ns = text as NSString
+        let body = ns.range(of: "Body")
+        let first = ns.range(of: "First")
+        let syntax = MarkdownAnalyzer.spans(in: text).flatMap(\.syntax)
+
+        func bounds(_ range: NSRange) -> NSRect {
+            layout.ensureLayout(for: container)
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            return layout.boundingRect(forGlyphRange: glyphs, in: container)
+        }
+
+        textView.setSelectedRange(NSRange(location: body.location, length: 0))
+        coordinator.restyle(force: true)
+        #expect(abs(bounds(first).minX - bounds(body).minX) < 0.5)
+        for range in syntax {
+            #expect(storage.attribute(.qnHidden, at: range.location, effectiveRange: nil) != nil)
+        }
+        let space = NSRange(location: markdown.utf16.count, length: 1)
+        #expect(abs(bounds(space).minX - bounds(first).maxX) < 0.5)
+        #expect(textView.string == text)
+
+        textView.setSelectedRange(NSRange(location: first.location, length: 0))
+        coordinator.restyle(force: false)
+        #expect(bounds(first).minX > bounds(body).minX)
+        for range in syntax {
+            #expect(storage.attribute(.qnHidden, at: range.location, effectiveRange: nil) == nil)
+        }
+
+        textView.setSelectedRange(NSRange(location: body.location, length: 0))
+        coordinator.restyle(force: false)
+        #expect(abs(bounds(first).minX - bounds(body).minX) < 0.5)
+        coordinator.parent = MarkdownEditor(
+            text: text, revision: 0, mode: .source, textColor: .black,
+            labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
+            onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+            onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+            onPasteImage: { _, _ in }, onChooseImage: { _ in },
+            onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+            onFind: { _ in })
+        coordinator.sync(text: text, revision: 0)
+        #expect(bounds(first).minX > bounds(body).minX)
+        #expect(textView.string == text)
     }
 
     // MARK: Note editor and library layout
@@ -329,8 +399,9 @@ import Testing
                     isPreview: readOnly,
                     onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
                     onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-                    onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-                    onFind: {})
+                    onPasteImage: { _, _ in }, onChooseImage: { _ in },
+                    onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+                    onFind: { _ in })
                 let hosting = host(editor, width: 400, height: 600, visible: true)
                 try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
                 let view = try #require(views(MarkdownTextView.self, in: hosting).first)
@@ -393,8 +464,9 @@ import Testing
                 labels: [], notesDirectory: root, searchQuery: "", searchRequest: 0,
                 onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
                 onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-                onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-                onFind: {})
+                onPasteImage: { _, _ in }, onChooseImage: { _ in },
+                onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+                onFind: { _ in })
             let hosting = host(editor, width: 500, height: 800, visible: true)
             try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
             let view = try #require(views(MarkdownTextView.self, in: hosting).first)
@@ -433,8 +505,9 @@ import Testing
             labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
             onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
             onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-            onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-            onFind: {})
+            onPasteImage: { _, _ in }, onChooseImage: { _ in },
+            onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+            onFind: { _ in })
         let hosting = host(editor, width: 300, height: 400, visible: true)
         try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
         let view = try #require(views(MarkdownTextView.self, in: hosting).first)
@@ -503,8 +576,9 @@ import Testing
             labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
             onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
             onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-            onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-            onFind: {})
+            onPasteImage: { _, _ in }, onChooseImage: { _ in },
+            onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+            onFind: { _ in })
         let hosting = host(editor, width: 400, height: 200, visible: true)
         try await eventually { !views(MarkdownTextView.self, in: hosting).isEmpty }
         let textView = try #require(views(MarkdownTextView.self, in: hosting).first)
@@ -600,8 +674,9 @@ import Testing
                 accent: accent,
                 onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
                 onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
-                onPasteImage: { _, _ in }, onChooseImage: { _ in }, onImageAdded: {},
-                onFind: {})
+                onPasteImage: { _, _ in }, onChooseImage: { _ in },
+                onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+                onFind: { _ in })
             let coordinator = editor.makeCoordinator()
             let storage = NSTextStorage()
             let layout = NSLayoutManager()
