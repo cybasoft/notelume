@@ -11,6 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.windows = windows
+        for name in [
+            NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification,
+            NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowVisibilityChanged(_:)), name: name, object: nil)
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -25,6 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await model.bootstrap()
             registerHotKeys()
         }
+    }
+
+    @objc private func windowVisibilityChanged(_ notification: Notification) {
+        let closingWindow = notification.name == NSWindow.willCloseNotification
+            ? notification.object as? NSWindow : nil
+        model.applyActivationPolicy(excluding: closingWindow)
     }
 
     /// Re-reads the shortcuts from settings. Called at launch and whenever they change.

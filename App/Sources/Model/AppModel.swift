@@ -381,7 +381,19 @@ final class AppModel {
         await store?.stop()
     }
 
-    func applyActivationPolicy() {
-        NSApp.setActivationPolicy(settings?.showInDock == false ? .accessory : .regular)
+    func applyActivationPolicy(excluding closingWindow: NSWindow? = nil) {
+        let hasVisibleWindow = NSApp.windows.contains {
+            $0 !== closingWindow && $0.isVisible && $0.canBecomeMain
+        }
+        let policy: NSApplication.ActivationPolicy =
+            settings?.showInDock == false && !hasVisibleWindow ? .accessory : .regular
+        guard NSApp.activationPolicy() != policy else { return }
+        guard NSApp.setActivationPolicy(policy) else {
+            lastError = "Couldn't update NoteLume's Dock and menu bar visibility."
+            return
+        }
+        if policy == .regular, NSApp.keyWindow?.canBecomeMain == true {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }

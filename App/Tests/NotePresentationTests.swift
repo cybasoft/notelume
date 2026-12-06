@@ -41,6 +41,55 @@ import Testing
         }
     }
 
+    @Test func hiddenDockPreferenceKeepsNormalWindowsAsARegularApp() async throws {
+        try await withFixture { root, _ in
+            let application = try #require(NSApp)
+            let originalPolicy = application.activationPolicy()
+            let visibleWindows = application.windows.filter(\.isVisible)
+            visibleWindows.forEach { $0.orderOut(nil) }
+            defer {
+                visibleWindows.forEach { $0.orderFront(nil) }
+                application.setActivationPolicy(originalPolicy)
+            }
+            let notes = root.appendingPathComponent("notes")
+            try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            let store = try NoteStore(
+                notesDirectory: notes, supportDirectory: root.appendingPathComponent("support"))
+            try store.index.setSetting("showInDock", "0")
+            try store.index.setSetting("spotlightEnabled", "0")
+            let model = AppModel()
+            await model.attach(store, notesDirectory: notes)
+            #expect(application.activationPolicy() == .accessory)
+
+            let panel = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.orderFront(nil)
+            defer { panel.close() }
+            model.applyActivationPolicy()
+            #expect(application.activationPolicy() == .accessory)
+
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+            defer { window.close() }
+            model.applyActivationPolicy()
+            #expect(application.activationPolicy() == .regular)
+            #expect(model.settings?.showInDock == false)
+
+            model.applyActivationPolicy(excluding: window)
+            #expect(application.activationPolicy() == .accessory)
+            window.orderOut(nil)
+            model.settings?.showInDock = true
+            model.applyActivationPolicy()
+            #expect(application.activationPolicy() == .regular)
+            await store.stop()
+        }
+    }
+
     @Test func stickyNotesComeFirstWithoutChangingOrderWithinGroups() async throws {
         try await withFixture { root, index in
             let notes = root.appendingPathComponent("notes")

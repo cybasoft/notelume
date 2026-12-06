@@ -3,10 +3,12 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.6
 
 ### Fixed
 
+- NoteLume keeps its standard menu bar while app windows are open, even when
+  the Dock icon preference is turned off. The icon hides once those windows close.
 - Hidden bold, italic, strikethrough and inline-code markers no longer leave
   padding around text in editable Preview. Nested bold/italic markers collapse
   fully, and moving the caret onto the line still reveals the Markdown for editing.

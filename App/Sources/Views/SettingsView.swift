@@ -47,6 +47,8 @@ private struct GeneralSettings: View {
             Text("Each note is a Markdown file in this folder. Existing notes are kept when you change folders; copy or move the files yourself to bring them along.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Show icon in the Dock", isOn: Binding(get: { settings.showInDock }, set: { settings.showInDock = $0; model.applyActivationPolicy() }))
+            Text("When turned off, the Dock icon is hidden while no app windows are open. Open windows keep NoteLume's menu bar available.")
+                .font(.caption).foregroundStyle(.secondary)
             Toggle("Make notes searchable in Spotlight", isOn: Binding(get: { settings.spotlightEnabled }, set: {
                 settings.spotlightEnabled = $0
                 if let s = model.store { model.spotlight.reindexAll(from: s.index, enabled: $0) }
