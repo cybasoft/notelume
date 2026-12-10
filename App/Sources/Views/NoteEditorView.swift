@@ -13,7 +13,8 @@ struct NoteEditorView: View {
     @State private var showAppearance = false
     @State private var showReminder = false
     @State private var showReminderHeader = false
-    @State private var showReminderDatePicker = false
+    @State private var showReminderDateTimePicker = false
+    @State private var draftReminderDate = Date()
     @State private var showHistory = false
     @State private var linkPicker: NoteLinkRequest?
     @State private var showFindBar = false
@@ -903,18 +904,28 @@ struct NoteEditorView: View {
             Text("Reminder").font(.headline)
             Button("Later today") { setReminder(laterTodayReminder()) }
             Button("Tomorrow, 9 AM") { setReminder(tomorrowMorningReminder()) }
-            Button(showReminderDatePicker ? "Hide date picker" : "Pick date") {
-                showReminderDatePicker.toggle()
+            Button(showReminderDateTimePicker ? "Hide date and time" : "Choose date and time") {
+                if !showReminderDateTimePicker {
+                    draftReminderDate = meta.reminder ?? tomorrowMorningReminder()
+                }
+                showReminderDateTimePicker.toggle()
             }
-            if showReminderDatePicker {
+            if showReminderDateTimePicker {
                 DatePicker(
-                    "",
-                    selection: Binding(
-                        get: { meta.reminder ?? tomorrowMorningReminder() },
-                        set: { setReminder($0) }), displayedComponents: [.date, .hourAndMinute]
+                    "Date",
+                    selection: $draftReminderDate,
+                    displayedComponents: .date
                 )
-                .labelsHidden()
-                .datePickerStyle(.graphical)
+                .datePickerStyle(.field)
+                DatePicker(
+                    "Time",
+                    selection: $draftReminderDate,
+                    displayedComponents: .hourAndMinute
+                )
+                .datePickerStyle(.field)
+                Button("Set Reminder") { setReminder(draftReminderDate) }
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             HStack {
                 if meta.reminder != nil {
@@ -936,6 +947,7 @@ struct NoteEditorView: View {
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16).frame(width: 300)
+        .onAppear { draftReminderDate = meta.reminder ?? tomorrowMorningReminder() }
     }
 
     private func setReminder(_ date: Date) {
