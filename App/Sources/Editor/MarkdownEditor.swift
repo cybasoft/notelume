@@ -922,32 +922,30 @@ struct MarkdownEditor: NSViewRepresentable {
                     ], range: r)
             case .listMarker:
                 setColor(accent, in: storage, range: r)
-                if visual {
-                    let text = storage.string as NSString
-                    let line = text.lineRange(for: r)
-                    let leading = NSRange(location: line.location, length: r.location - line.location)
-                    let indentation = text.substring(with: leading)
-                    let indentationColumns = indentation.reduce(0) { columns, character in
-                        columns + (character == "\t" ? 4 : 1)
-                    }
-                    var prefixEnd = NSMaxRange(r)
-                    while prefixEnd < NSMaxRange(line), text.character(at: prefixEnd) == 0x20 {
-                        prefixEnd += 1
-                    }
-                    let prefix = NSRange(location: line.location, length: prefixEnd - line.location)
-                    let prefixWidth = text.substring(with: prefix).size(
-                        withAttributes: [.font: baseFont()]
-                    ).width
-                    let paragraph = NSMutableParagraphStyle()
-                    paragraph.setParagraphStyle(
-                        storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
-                            as? NSParagraphStyle ?? .default)
-                    let nestedIndent = CGFloat(indentationColumns) * 6
-                    paragraph.firstLineHeadIndent = nestedIndent
-                    paragraph.headIndent = nestedIndent + prefixWidth
-                    paragraph.paragraphSpacing = 7
-                    storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
+                let text = storage.string as NSString
+                let line = text.lineRange(for: r)
+                let leading = NSRange(location: line.location, length: r.location - line.location)
+                let indentation = text.substring(with: leading)
+                let indentationColumns = indentation.reduce(0) { columns, character in
+                    columns + (character == "\t" ? 4 : 1)
                 }
+                var prefixEnd = NSMaxRange(r)
+                while prefixEnd < NSMaxRange(line), text.character(at: prefixEnd) == 0x20 {
+                    prefixEnd += 1
+                }
+                let prefix = NSRange(location: line.location, length: prefixEnd - line.location)
+                let prefixWidth = text.substring(with: prefix).size(
+                    withAttributes: [.font: baseFont()]
+                ).width
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.setParagraphStyle(
+                    storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
+                        as? NSParagraphStyle ?? .default)
+                let nestedIndent = visual ? CGFloat(indentationColumns) * 6 : 0
+                paragraph.firstLineHeadIndent += nestedIndent
+                paragraph.headIndent += nestedIndent + prefixWidth
+                if visual { paragraph.paragraphSpacing = 7 }
+                storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
             case .checkbox(let checked):
                 storage.addAttributes(
                     [
