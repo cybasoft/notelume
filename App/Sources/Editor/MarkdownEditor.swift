@@ -597,6 +597,17 @@ struct MarkdownEditor: NSViewRepresentable {
 
         // MARK: Styling
 
+        static let checkboxTrailingKern: CGFloat = -5
+
+        private func checkboxFont(_ size: CGFloat) -> NSFont {
+            .monospacedSystemFont(ofSize: size, weight: .semibold)
+        }
+
+        /// Horizontal space the hidden "[ ]" text occupies, which the drawn box sits in.
+        static func checkboxSlotWidth(font: NSFont) -> CGFloat {
+            ("[ ]" as NSString).size(withAttributes: [.font: font]).width + checkboxTrailingKern
+        }
+
         private var visual: Bool { isVisual }
 
         private func baseFont() -> NSFont {
@@ -751,12 +762,13 @@ struct MarkdownEditor: NSViewRepresentable {
                 let boxStarts = Set(checkboxSpans.map(\.range.location))
                 for span in cachedSpans {
                     guard case .listMarker = span.kind, NSMaxRange(span.range) <= storage.length else { continue }
-                    // A task item shows its box instead of the "-" (or "1.") in front of it.
+                    // A task item shows its box instead of the "-" (or "1.") in front of it. The marker stays a
+                    // real, clear glyph: a hidden (null) glyph at the start of a line makes TextKit start the line
+                    // at the hanging indent instead of the first-line indent.
                     var next = NSMaxRange(span.range)
                     while next < ns.length, ns.character(at: next) == 0x20 { next += 1 }
                     if boxStarts.contains(next) {
-                        storage.addAttribute(.qnHidden, value: true, range: span.range)
-                        newHidden.append(span.range)
+                        setColor(.clear, in: storage, range: span.range)
                     }
                 }
                 for span in checkboxSpans where NSMaxRange(span.range) <= storage.length {
@@ -924,35 +936,61 @@ struct MarkdownEditor: NSViewRepresentable {
                 setColor(accent, in: storage, range: r)
                 let text = storage.string as NSString
                 let line = text.lineRange(for: r)
-                let leading = NSRange(location: line.location, length: r.location - line.location)
-                let indentation = text.substring(with: leading)
-                let indentationColumns = indentation.reduce(0) { columns, character in
-                    columns + (character == "\t" ? 4 : 1)
+                let indentation = text.substring(
+                    with: NSRange(location: line.location, length: r.location - line.location))
+                func spaces(after location: Int) -> Int {
+                    var end = location
+                    while end < NSMaxRange(line), text.character(at: end) == 0x20 { end += 1 }
+                    return end - location
                 }
-                var prefixEnd = NSMaxRange(r)
-                while prefixEnd < NSMaxRange(line), text.character(at: prefixEnd) == 0x20 {
-                    prefixEnd += 1
+                func width(_ string: String, _ font: NSFont) -> CGFloat {
+                    (string as NSString).size(withAttributes: [.font: font]).width
                 }
-                let prefix = NSRange(location: line.location, length: prefixEnd - line.location)
-                let prefixWidth = text.substring(with: prefix).size(
-                    withAttributes: [.font: baseFont()]
-                ).width
+                let font = baseFont()
+                // Nested items move right by 6pt per leading space on top of the space itself; a tab already
+                // advances to the next 28pt stop, so it adds nothing.
+                let nestedIndent = visual ? CGFloat(indentation.filter { $0 == " " }.count) * 6 : 0
+                var x = nestedIndent
+                for character in indentation {
+                    x = character == "\t" ? (floor(x / 28) + 1) * 28 : x + width(" ", font)
+                }
+                let leading = x - nestedIndent
+                let afterMarker = spaces(after: NSMaxRange(r))
+                let boxStart = NSMaxRange(r) + afterMarker
+                let hasTaskBox = boxStart + 3 <= NSMaxRange(line)
+                    && ["[ ]", "[x]", "[X]"].contains(
+                        text.substring(with: NSRange(location: boxStart, length: 3)))
+                // Text starts after whatever is in front of it; wrapped lines hang there.
+                var hanging = leading + width(text.substring(with: r), font)
+                    + width(String(repeating: " ", count: afterMarker), font)
+                if visual && hasTaskBox {
+                    // The drawn box fills the "[ ]" slot.
+                    hanging += Self.checkboxSlotWidth(font: checkboxFont(baseSize))
+                        + width(String(repeating: " ", count: spaces(after: boxStart + 3)), font)
+                }
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.setParagraphStyle(
                     storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
                         as? NSParagraphStyle ?? .default)
-                let nestedIndent = visual ? CGFloat(indentationColumns) * 6 : 0
-                paragraph.firstLineHeadIndent += nestedIndent
-                paragraph.headIndent += nestedIndent + prefixWidth
-                if visual { paragraph.paragraphSpacing = 7 }
+                paragraph.firstLineHeadIndent = nestedIndent
+                paragraph.headIndent = nestedIndent + hanging
+                paragraph.paragraphSpacingBefore = 0
+                paragraph.paragraphSpacing = 0
+                if visual { paragraph.lineHeightMultiple = 1.3 }
                 storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
             case .checkbox(let checked):
                 storage.addAttributes(
                     [
                         .foregroundColor: checked ? NSColor.secondaryLabelColor : accent,
                         .qnForegroundRole: ForegroundRole.fixed,
-                        .font: NSFont.monospacedSystemFont(ofSize: baseSize, weight: .semibold),
+                        .font: checkboxFont(baseSize),
                     ], range: r)
+                if visual {
+                    // The drawn box is narrower than its "[ ]" slot; pull the text in so the gap after it is even.
+                    storage.addAttribute(
+                        .kern, value: Self.checkboxTrailingKern,
+                        range: NSRange(location: NSMaxRange(r) - 1, length: 1))
+                }
             case .tableHeader, .tableRow:
                 let weight: NSFont.Weight = span.kind == .tableHeader ? .semibold : .regular
                 if renderedTableSpans.contains(r.location) {
@@ -1383,7 +1421,14 @@ final class MarkdownTextView: NSTextView {
             guard case .checkbox(let checked) = span.kind else { continue }
             let glyphs = layoutManager.glyphRange(forCharacterRange: span.range, actualCharacterRange: nil)
             let marker = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
-            let frame = NSRect(x: marker.minX + origin.x, y: marker.midY + origin.y - 9, width: 18, height: 18)
+            // Line-height padding sits above the text, so centre on the glyphs' baseline rather than the whole line.
+            var centerY = marker.midY
+            if glyphs.length > 0, let font = textStorage?.attribute(.font, at: span.range.location, effectiveRange: nil) as? NSFont {
+                let line = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+                let baseline = line.minY + layoutManager.location(forGlyphAt: glyphs.location).y
+                centerY = baseline - (font.capHeight + font.xHeight) / 4
+            }
+            let frame = NSRect(x: marker.minX + origin.x, y: centerY + origin.y - 9, width: 18, height: 18)
             guard frame.intersects(visibleRect) else { continue }
             let location = span.range.location
             locations.insert(location)

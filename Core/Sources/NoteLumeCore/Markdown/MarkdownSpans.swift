@@ -285,10 +285,26 @@ public enum MarkdownAnalyzer {
                     while char(at: i) == 0x20 { i += 1 }
                     if let box = item.checkbox, NSMaxRange(r) >= i + 3, char(at: i) == 0x5B {
                         spans.append(.init(kind: .checkbox(checked: box == .checked), range: NSRange(location: i, length: 3)))
+                    } else if item.checkbox == nil, let checked = emptyTaskBox(at: i) {
+                        // cmark only treats "[ ]" as a task when text follows; Return after a task leaves it empty.
+                        spans.append(.init(kind: .checkbox(checked: checked), range: NSRange(location: i, length: 3)))
                     }
                 }
             }
             descendInto(item)
+        }
+
+        /// `[ ]` / `[x]` that is the only thing left on its line (an item whose text has not been typed yet).
+        private func emptyTaskBox(at i: Int) -> Bool? {
+            guard char(at: i) == 0x5B, char(at: i + 2) == 0x5D, let mark = char(at: i + 1),
+                mark == 0x20 || mark == 0x78 || mark == 0x58
+            else { return nil }
+            var end = i + 3
+            while let c = char(at: end), c != 0x0A, c != 0x0D {
+                if c != 0x20 && c != 0x09 { return nil }
+                end += 1
+            }
+            return mark != 0x20
         }
 
         mutating func visitTable(_ table: Table) {

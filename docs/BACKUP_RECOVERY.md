@@ -34,8 +34,12 @@ its local database, including any adjacent `-wal` and `-shm` files.
   select a snapshot, then Restore This Text.
 - **Restore a deleted note:** choose Restore in Trash. Permanent deletion
   attempts a final text snapshot in local history, but also removes the note's
-  attached images. If a snapshot is available, copy it into the notes folder
-  as `<uuid>.md`; restore missing images from your independent backup.
+  attached images (unless another note still uses them). If a snapshot is
+  available, copy it into the notes folder as `<uuid>.md`; restore missing
+  images from your independent backup.
+- **An image disappeared from `media/`:** images no note uses are moved to
+  `.trash/media/` at launch and deleted after 90 days. Move the file back into
+  `media/`, or reference it from a note and relaunch NoteLume.
 - **Lost index or new Mac:** select the restored notes folder; NoteLume rebuilds
   search data from the saved files. Local settings and history do not follow
   the notes unless separately backed up.

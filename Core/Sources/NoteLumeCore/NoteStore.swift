@@ -228,19 +228,37 @@ public actor NoteStore {
     /// The caller is responsible for confirming with the user first.
     public func deletePermanently(_ id: UUID) async throws {
         try await repository.deletePermanently(id: id)
-        removeMediaImages(for: id)
+        await removeMediaImages(for: [id])
     }
 
     public func emptyTrash() async throws {
-        for note in try await repository.trashedNotes() { try await deletePermanently(note.id) }
+        var removed: [UUID] = []
+        for note in try await repository.trashedNotes() {
+            try await repository.deletePermanently(id: note.id)
+            removed.append(note.id)
+        }
+        await removeMediaImages(for: removed)
     }
 
-    private func removeMediaImages(for noteID: UUID) {
-        let prefix = noteID.uuidString.lowercased() + "_"
-        let urls = (try? FileManager.default.contentsOfDirectory(at: mediaDirectory, includingPropertiesForKeys: nil)) ?? []
-        for url in urls where url.lastPathComponent.hasPrefix(prefix) && url.pathExtension == "png" {
-            try? FileManager.default.removeItem(at: url)
-        }
+    /// Deletes the images of permanently deleted notes, keeping any that another note still uses.
+    private func removeMediaImages(for noteIDs: [UUID]) async {
+        let sweeper = mediaSweeper
+        await Task.detached(priority: .utility) { sweeper.removeImages(ownedBy: noteIDs) }.value
+    }
+
+    private nonisolated var mediaSweeper: MediaSweeper { MediaSweeper(notesDirectory: notesDirectory, recovery: recovery) }
+
+    /// Sets aside images that no note uses any more. They move to `.trash/media/` rather than being deleted, come back
+    /// automatically if a note references them again, and are removed for good only after `retention`.
+    /// Does nothing unless every note could be read. Call at launch, when no editor has undo history to lose.
+    @discardableResult
+    public func cleanUpUnusedMedia(minimumAge: TimeInterval = MediaCleanupReport.defaultMinimumAge,
+                                   retention: TimeInterval = MediaCleanupReport.defaultRetention,
+                                   now: Date = Date()) async -> MediaCleanupReport {
+        let sweeper = mediaSweeper
+        return await Task.detached(priority: .utility) {
+            sweeper.sweep(minimumAge: minimumAge, retention: retention, now: now)
+        }.value
     }
 
     // MARK: Labels

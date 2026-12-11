@@ -63,6 +63,15 @@ import Testing
         #expect(markers == ["-", "-", "1.", "-"])
     }
 
+    @Test func emptyTaskItemsStillGetABox() {
+        let s = "- [ ]\n- [x] \n  - [ ]\n- [ ]x\n- [ ] text"
+        let boxes = find(MarkdownAnalyzer.spans(in: s)) { if case .checkbox = $0 { true } else { false } }
+        #expect(boxes.map { $0.kind } == [
+            .checkbox(checked: false), .checkbox(checked: true), .checkbox(checked: false), .checkbox(checked: false),
+        ])
+        #expect(boxes.map { $0.range.location } == [2, 8, 17, 30])   // not the "- [ ]x" line
+    }
+
     @Test func toggleCheckboxRewritesOnlyTheMarker() {
         let s = "- [ ] a\n- [x] b\n"
         let boxes = find(MarkdownAnalyzer.spans(in: s)) {

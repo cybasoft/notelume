@@ -100,6 +100,8 @@ final class AppModel {
             for await event in stream { await self?.handle(event) }
         }
         await store.start()
+        // At launch no editor holds undo history, so unused images can be set aside safely (they are quarantined, not deleted).
+        Task { await store.cleanUpUnusedMedia() }
         refresh()
         await refreshTrashCount()
         initialIndexLoaded = true

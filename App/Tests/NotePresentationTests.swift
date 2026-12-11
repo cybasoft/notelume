@@ -235,6 +235,74 @@ import Testing
         #expect(storage.attribute(.qnHidden, at: 0, effectiveRange: nil) == nil)
     }
 
+    @Test func checklistLayoutAlignsFlatItemsAndKeepsSpacingConsistent() throws {
+        let wrapped = "Wrapped task text that is long enough to need a second visual line so its continuation can be checked here"
+        let text = "- [ ] Admin\n- [ ] main\n- [ ] dev\n\n- [ ] Client\n  - [ ] nested\n  - [ ] child\n- [ ] \(wrapped)"
+        let editor = MarkdownEditor(
+            text: text, revision: 0, mode: .visual, textColor: .black,
+            labels: [], notesDirectory: nil, searchQuery: "", searchRequest: 0,
+            isPreview: true,
+            onChange: { _ in }, onAddTags: { _ in 0 }, onTagsAdded: { _ in },
+            onRawModeChange: { _ in }, onCopy: {}, onPasteNotice: { _ in },
+            onPasteImage: { _, _ in }, onChooseImage: { _ in },
+            onChooseNote: { _ in }, onOpenNote: { _ in }, onImageAdded: {},
+            onFind: { _ in })
+        let coordinator = editor.makeCoordinator()
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 500, height: 500))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        let textView = MarkdownTextView(
+            frame: NSRect(x: 0, y: 0, width: 500, height: 500), textContainer: container)
+        textView.delegate = coordinator
+        layout.delegate = coordinator
+        textView.coordinator = coordinator
+        coordinator.attach(textView)
+        coordinator.load(text: text, revision: 0)
+
+        let ns = text as NSString
+        let checkboxes = MarkdownAnalyzer.spans(in: text).filter {
+            if case .checkbox = $0.kind { true } else { false }
+        }
+        func rect(for label: String) throws -> NSRect {
+            layout.ensureLayout(for: container)
+            let labelRange = ns.range(of: label)
+            let line = ns.lineRange(for: labelRange)
+            let span = try #require(
+                checkboxes.first { NSLocationInRange($0.range.location, line) })
+            let glyphs = layout.glyphRange(
+                forCharacterRange: span.range, actualCharacterRange: nil)
+            return layout.boundingRect(forGlyphRange: glyphs, in: container)
+        }
+
+        let admin = try rect(for: "Admin")
+        let main = try rect(for: "main")
+        let client = try rect(for: "Client")
+        let nested = try rect(for: "nested")
+        let child = try rect(for: "child")
+        #expect(abs(admin.minX - main.minX) < 0.5)
+        #expect(abs(admin.minX - client.minX) < 0.5)
+        #expect(nested.minX > client.minX)
+        #expect(
+            abs(abs(main.minY - admin.minY) - abs(child.minY - nested.minY)) < 1)
+
+        // A wrapped task line hangs under the item text, not under the box or the left margin.
+        let start = ns.range(of: wrapped).location
+        let glyphs = layout.glyphRange(
+            forCharacterRange: NSRange(location: start, length: (wrapped as NSString).length),
+            actualCharacterRange: nil)
+        var fragments: [CGFloat] = []
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, fragmentGlyphs, _ in
+            fragments.append(layout.location(forGlyphAt: fragmentGlyphs.location).x)
+        }
+        let firstGlyph = layout.glyphRange(
+            forCharacterRange: NSRange(location: start, length: 1), actualCharacterRange: nil)
+        let textStart = layout.boundingRect(forGlyphRange: firstGlyph, in: container).minX
+        #expect(fragments.count >= 2)
+        #expect(abs(textStart - fragments[1]) < 0.5)
+    }
+
     @Test(arguments: ["**First**", "*First*", "~~First~~", "`First`", "***First***"])
     func previewInlineFormattingDoesNotAddPadding(_ markdown: String) throws {
         let text = "\(markdown) tail\nBody"
@@ -634,10 +702,13 @@ import Testing
         textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
         try await eventually { !views(CheckboxButton.self, in: hosting).isEmpty }
         let storage = try #require(textView.textStorage)
-        #expect(storage.attribute(.qnHidden, at: 0, effectiveRange: nil) != nil)   // "-" before "[ ]"
-        #expect(storage.attribute(.qnHidden, at: 11, effectiveRange: nil) != nil)  // "-" before "[x]"
+        // The "-" before a box is invisible but stays a real glyph (a hidden one breaks line indents).
+        for location in [0, 11] {
+            #expect(storage.attribute(.qnHidden, at: location, effectiveRange: nil) == nil)
+            #expect((storage.attribute(.foregroundColor, at: location, effectiveRange: nil) as? NSColor)?.alphaComponent == 0)
+        }
         let plain = (text as NSString).range(of: "- plain").location
-        #expect(storage.attribute(.qnHidden, at: plain, effectiveRange: nil) == nil)
+        #expect((storage.attribute(.foregroundColor, at: plain, effectiveRange: nil) as? NSColor)?.alphaComponent != 0)
         let boxes = views(CheckboxButton.self, in: hosting)
         #expect(boxes.count == 2)
         #expect(Set(boxes.map(\.isChecked)) == [true, false])

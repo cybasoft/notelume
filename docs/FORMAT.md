@@ -43,7 +43,20 @@ Put `width=` and/or `height=` (points) in the alt text to set the size, for exam
 `![Image width=120 height=80](media/<uuid>_<suffix>.png)`; one value keeps the aspect ratio.
 The editor renders local PNG references under `media/`, not remote
 images. Version-history snapshots contain Markdown text, not image data;
-permanently deleting a note also removes its associated PNG files.
+permanently deleting a note also removes its PNG files, except any another note
+still references.
+
+### Unused images
+
+When NoteLume starts it looks for images that no note uses any more (for example
+after you delete the image line). Only files NoteLume itself named
+(`<uuid>_<suffix>.png`) that are over a day old are considered, and any file you
+put in `media/` yourself is never touched. An image counts as used if any note,
+conflict copy, trashed note or unsaved draft mentions its file name. Unused images
+are moved to `.trash/media/`, not deleted: if a note references one again (for
+example after restoring a version) it is moved back at the next launch, and
+otherwise it is deleted after 90 days. If any note cannot be read, for instance
+while a cloud folder is still downloading, nothing is moved.
 
 ## Links between notes
 
