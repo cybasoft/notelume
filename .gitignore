@@ -31,3 +31,4 @@ App/NoteLume.xcodeproj/
 .temp
 *.swp
 *~
+.envrc
