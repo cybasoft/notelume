@@ -351,6 +351,7 @@ struct NoteEditorView: View {
                     Divider().frame(height: 18)
                     formatButton("Link", .link)
                     formatButton("List", .list)
+                    formatButton("1.", .numbered)
                     formatButton("Task", .task)
                     formatButton("Table", .table)
                     formatButton("Quote", .quote)

@@ -364,6 +364,7 @@ public enum MarkdownEditing {
             location: min(selection.location, ns.length),
             length: min(selection.length, ns.length - min(selection.location, ns.length)))
 
+        if let perLine = toggleWrapPerLine(in: text, selection: sel, marker: marker) { return perLine }
         if sel.length == 0 {
             return TextEdit(
                 range: sel, replacement: marker + marker,

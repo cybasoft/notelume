@@ -12,7 +12,7 @@ extension NSAttributedString.Key {
 @MainActor
 final class MarkdownEditorController {
     enum Action {
-        case heading(Int), bold, italic, strike, code, link, list, task, table, quote
+        case heading(Int), bold, italic, strike, code, link, list, numbered, task, table, quote
     }
 
     weak var textView: MarkdownTextView?
@@ -72,34 +72,15 @@ final class MarkdownEditorController {
             edit = TextEdit(range: selection, replacement: replacement,
                             selection: NSRange(location: selection.location + label.utf16.count + 3, length: 8))
         case .heading(let level):
-            let ns = text as NSString
-            let line = ns.lineRange(for: NSRange(location: selection.location, length: 0))
-            let content = ns.substring(with: line) as NSString
-            var prefixLength = 0
-            while prefixLength < content.length, content.character(at: prefixLength) == 0x23 { prefixLength += 1 }
-            if prefixLength > 0, prefixLength < content.length, content.character(at: prefixLength) == 0x20 {
-                prefixLength += 1
-            } else {
-                prefixLength = 0
-            }
-            let prefix = String(repeating: "#", count: level) + " "
-            let start = max(line.location + prefix.utf16.count,
-                            selection.location + prefix.utf16.count - prefixLength)
-            let end = max(start, NSMaxRange(selection) + prefix.utf16.count - prefixLength)
-            edit = TextEdit(range: NSRange(location: line.location, length: prefixLength),
-                            replacement: prefix,
-                            selection: NSRange(location: start, length: end - start))
-        case .list, .task, .quote:
-            let ns = text as NSString
-            let line = ns.lineRange(for: NSRange(location: selection.location, length: 0))
-            let prefix: String
-            switch action {
-            case .list: prefix = "- "
-            case .task: prefix = "- [ ] "
-            default: prefix = "> "
-            }
-            edit = TextEdit(range: NSRange(location: line.location, length: 0), replacement: prefix,
-                            selection: NSRange(location: selection.location + prefix.utf16.count, length: selection.length))
+            edit = MarkdownEditing.setBlockFormat(in: text, selection: selection, format: .heading(level))
+        case .list:
+            edit = MarkdownEditing.setBlockFormat(in: text, selection: selection, format: .bullet)
+        case .numbered:
+            edit = MarkdownEditing.setBlockFormat(in: text, selection: selection, format: .numbered)
+        case .task:
+            edit = MarkdownEditing.setBlockFormat(in: text, selection: selection, format: .task)
+        case .quote:
+            edit = MarkdownEditing.setBlockFormat(in: text, selection: selection, format: .quote)
         case .table:
             let replacement = "| Header | Header |\n| --- | --- |\n| Cell | Cell |"
             edit = TextEdit(range: selection, replacement: replacement,

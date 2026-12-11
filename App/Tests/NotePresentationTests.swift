@@ -146,6 +146,25 @@ import Testing
         #expect(textView.selectedRange() == NSRange(location: 5, length: 5))
     }
 
+    @Test func formattingToolbarTogglesAndReplacesBlocksAcrossSelectedLines() {
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 500, height: 500))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        let textView = MarkdownTextView(frame: .zero, textContainer: container)
+        let controller = MarkdownEditorController()
+        controller.textView = textView
+        textView.string = "* one\n* two\nthree"
+        textView.setSelectedRange(NSRange(location: 0, length: (textView.string as NSString).length))
+        controller.perform(.task)
+        #expect(textView.string == "- [ ] one\n- [ ] two\n- [ ] three")
+        controller.perform(.list)
+        #expect(textView.string == "- one\n- two\n- three")
+        controller.perform(.list)
+        #expect(textView.string == "one\ntwo\nthree")
+    }
+
     @Test func previewReloadsEditsWithoutChangingRevision() {
         func editor(preview: Bool) -> MarkdownEditor {
             MarkdownEditor(
