@@ -30,7 +30,7 @@ final class SpotlightIndexer {
     private func item(for note: NoteSummary) -> CSSearchableItem {
         let attrs = CSSearchableItemAttributeSet(contentType: .text)
         attrs.title = note.title
-        attrs.contentDescription = note.preview
+        attrs.contentDescription = note.isLocked ? nil : note.preview
         attrs.keywords = note.labels
         attrs.contentModificationDate = note.updated
         attrs.contentCreationDate = note.created

@@ -72,6 +72,8 @@ struct NoteCard: View {
             }
             if let snippet = hit.snippet, !snippet.isEmpty {
                 Text(Self.highlighted(snippet)).font(.callout).lineLimit(tiled ? 4 : 2).opacity(0.85)
+            } else if note.isLocked {
+                Label("Locked", systemImage: "lock.fill").font(.callout).opacity(0.6)
             } else if showPreview, !note.preview.isEmpty {
                 Text(note.preview).font(.callout).lineLimit(tiled ? 5 : 2).opacity(0.75)
             }
@@ -144,6 +146,11 @@ struct NoteCard: View {
             }
         }
         Divider()
+        if note.isLocked {
+            Button("Remove Lock…") { model.requestRemoveLock(note.id) }
+        } else {
+            Button("Lock Note…") { model.requestLock(note.id) }
+        }
         Button("Move to Trash", role: .destructive) { model.trash(note.id) }
     }
 

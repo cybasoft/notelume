@@ -14,6 +14,8 @@ public struct NoteMetadata: Equatable, Sendable {
     public var reminder: Date?
     public var sticky: Bool
     public var markdown: Bool
+    /// The body is encrypted on disk. Everything else in the frontmatter stays readable.
+    public var locked: Bool
     public var created: Date
     public var updated: Date
 
@@ -28,6 +30,7 @@ public struct NoteMetadata: Equatable, Sendable {
         reminder: Date? = nil,
         sticky: Bool = false,
         markdown: Bool = true,
+        locked: Bool = false,
         created: Date = Date(),
         updated: Date = Date()
     ) {
@@ -41,6 +44,7 @@ public struct NoteMetadata: Equatable, Sendable {
         self.reminder = reminder
         self.sticky = sticky
         self.markdown = markdown
+        self.locked = locked
         self.created = created
         self.updated = updated
     }

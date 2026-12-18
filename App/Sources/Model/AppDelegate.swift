@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.windows = windows
+        model.vaultPrompts = VaultPromptPresenter(model: model)
         for name in [
             NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification,
             NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
@@ -26,7 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in await self?.model.flushAll() }
+            Task { @MainActor in
+                await self?.model.flushAll()
+                await self?.model.lockVault()
+            }
+        }
+        for name in ["com.apple.screenIsLocked", "com.apple.screensaver.didstart"] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in await self?.model.lockVault() }
+            }
         }
         Task {
             await model.bootstrap()

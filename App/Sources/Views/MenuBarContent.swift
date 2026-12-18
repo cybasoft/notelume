@@ -278,6 +278,8 @@ private struct MenuNoteRow: View {
                         Text(note.title).font(.callout.weight(.semibold)).lineLimit(1)
                         if showReminder, let r = note.reminder {
                             Text("Reminder · \(r.reminderDescription)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        } else if note.isLocked {
+                            Label("Locked", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         } else if !note.preview.isEmpty {
                             Text(note.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
@@ -301,6 +303,11 @@ private struct MenuNoteRow: View {
                         if note.labels.contains(lc.label) { Label(lc.label, systemImage: "checkmark") } else { Text(lc.label) }
                     }
                 }
+            }
+            if note.isLocked {
+                Button("Remove Lock…") { model.requestRemoveLock(note.id) }
+            } else {
+                Button("Lock Note…") { model.requestLock(note.id) }
             }
             Button("Move to Trash", role: .destructive) { model.trash(note.id) }
         }

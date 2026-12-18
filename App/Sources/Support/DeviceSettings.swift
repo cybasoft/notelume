@@ -117,6 +117,10 @@ final class DeviceSettings {
     var librarySort: RecentNoteSort { didSet { save("librarySort", librarySort.rawValue) } }
     var stickyPlacement: StickyPlacement { didSet { save("stickyPlacement", stickyPlacement.rawValue) } }
     var showInDock: Bool { didSet { save("showInDock", showInDock ? "1" : "0") } }
+    /// Minutes of inactivity before locked notes lock again; 0 keeps them unlocked until the app quits.
+    var vaultAutoLockMinutes: Int { didSet { save("vaultAutoLockMinutes", String(max(0, vaultAutoLockMinutes))) } }
+    /// Offer Touch ID / login password to unlock (this Mac only).
+    var vaultBiometricsEnabled: Bool { didSet { save("vaultBiometricsEnabled", vaultBiometricsEnabled ? "1" : "0") } }
     var spotlightEnabled: Bool { didSet { save("spotlightEnabled", spotlightEnabled ? "1" : "0") } }
     var newNoteHotKey: HotKeySpec? { didSet { saveJSON("hotkey.newNote", newNoteHotKey) } }
     var searchHotKey: HotKeySpec? { didSet { saveJSON("hotkey.search", searchHotKey) } }
@@ -144,6 +148,8 @@ final class DeviceSettings {
         stickyPlacement = StickyPlacement(rawValue: get("stickyPlacement") ?? "") ?? .remember
         showInDock = (get("showInDock") ?? "1") == "1"
         spotlightEnabled = (get("spotlightEnabled") ?? "1") == "1"
+        vaultAutoLockMinutes = max(0, Int(get("vaultAutoLockMinutes") ?? "15") ?? 15)
+        vaultBiometricsEnabled = (get("vaultBiometricsEnabled") ?? "0") == "1"
         newNoteHotKey = Self.decode(get("hotkey.newNote")) ?? HotKeySpec(keyCode: 45, modifiers: Self.controlOption, display: "⌃⌥N")
         searchHotKey = Self.decode(get("hotkey.search")) ?? HotKeySpec(keyCode: 3, modifiers: Self.controlOption, display: "⌃⌥F")
     }

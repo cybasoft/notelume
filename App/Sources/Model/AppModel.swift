@@ -52,6 +52,17 @@ final class AppModel {
     /// Bumped on every index change so views that query on demand (menubar) refresh.
     private(set) var changeTick = 0
 
+    // MARK: Locked notes
+    /// The vault description from the notes folder, once one has been set up.
+    var vaultFile: VaultFile?
+    var isVaultUnlocked = false
+    /// When the vault locks itself next; nil means until the app quits.
+    var vaultLocksAt: Date?
+    /// Shown once, right after the vault is created.
+    var pendingRecoveryCode: String?
+    @ObservationIgnored var vaultTimer: Task<Void, Never>?
+    @ObservationIgnored var vaultPrompts: VaultPromptPresenter?
+
     @ObservationIgnored private var eventTask: Task<Void, Never>?
 
     init() {
@@ -67,6 +78,7 @@ final class AppModel {
     func chooseFolder() async {
         guard let url = folder.choose(startingAt: folderURL) else { return }
         await flushAll()
+        await lockVault()
         windows?.closeAll()
         await start(directory: url)
     }
@@ -94,6 +106,7 @@ final class AppModel {
         settings = DeviceSettings(index: store.index)
         reminders = ReminderCoordinator(index: store.index, scheduler: scheduler)
         phase = .ready
+        reloadVaultState()
 
         let stream = await store.events()
         eventTask = Task { [weak self] in
@@ -380,6 +393,7 @@ final class AppModel {
     func prepareForTermination() async {
         isTerminating = true
         await flushAll()
+        store?.vaultKey.clear()
         await store?.stop()
     }
 

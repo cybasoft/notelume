@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Yams
 
@@ -20,12 +21,29 @@ public struct NoteDocument: Sendable {
     /// Metadata as last read from / written to disk, used to find what changed.
     private var baseline: NoteMetadata
 
+    /// Locked notes: the body exactly as stored on disk (armored ciphertext), kept verbatim while untouched.
+    private var sealedBody: String?
+    /// Locked notes: the plaintext as last opened or saved, to tell whether the body changed.
+    private var plaintextBaseline: String?
+    /// Locked notes: true once `body` holds the decrypted text.
+    private var bodyOpened = false
+    /// Locked notes: key used to seal `body` when serializing. Never written anywhere.
+    private var sealingKey: SymmetricKey?
+
     public var canEditMetadata: Bool { !issues.contains(where: \.blocksMetadataWrites) }
+
+    public var isLocked: Bool { metadata.locked }
+
+    /// False for a locked note whose text has not been decrypted: `body` is empty and must not be edited or saved over.
+    public var isBodyAvailable: Bool { !metadata.locked || bodyOpened }
 
     public var displayTitle: String {
         if let t = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { return t }
+        if !isBodyAvailable { return Self.lockedPlaceholderTitle }
         return TitleDeriver.title(fromBody: body)
     }
+
+    public static let lockedPlaceholderTitle = "Locked note"
 
     // MARK: Creating
 
@@ -84,7 +102,70 @@ public struct NoteDocument: Sendable {
                 self.issues = [.invalidYAML(String(describing: error).prefix(200).description)]
             }
             self.baseline = self.metadata
+            if self.metadata.locked {
+                self.sealedBody = body
+                self.body = ""
+            }
         }
+    }
+
+    // MARK: Locking
+
+    /// Decrypts a locked note's body so it can be read and edited. Returns false if the key does not fit.
+    @discardableResult
+    public mutating func unlock(with key: SymmetricKey) -> Bool {
+        guard metadata.locked else { return true }
+        if bodyOpened { sealingKey = key; return true }
+        guard let sealed = sealedBody, let text = try? Vault.open(sealed, key: key) else { return false }
+        body = text
+        plaintextBaseline = text
+        sealingKey = key
+        bodyOpened = true
+        return true
+    }
+
+    /// Marks the note as locked. Its body is encrypted the next time it is saved.
+    public mutating func lock(with key: SymmetricKey, now: Date = Date()) {
+        guard !metadata.locked, isBodyAvailable else { return }
+        if !hasFrontmatter { initializeMetadata(now: now) }
+        guard canEditMetadata else { return }
+        metadata.locked = true
+        sealedBody = nil
+        plaintextBaseline = nil
+        sealingKey = key
+        bodyOpened = true
+        touch(now: now)
+    }
+
+    /// Removes the lock permanently; the body is saved as readable text.
+    public mutating func removeLock(now: Date = Date()) {
+        guard metadata.locked, bodyOpened else { return }
+        metadata.locked = false
+        sealedBody = nil
+        plaintextBaseline = nil
+        sealingKey = nil
+        bodyOpened = false
+        touch(now: now)
+    }
+
+    /// Takes over another document's text, including a locked note's ciphertext, without needing the key.
+    public mutating func adoptContent(of other: NoteDocument) {
+        body = other.body
+        metadata.locked = other.metadata.locked
+        sealedBody = other.sealedBody
+        plaintextBaseline = other.plaintextBaseline
+        bodyOpened = other.bodyOpened
+        sealingKey = other.sealingKey
+    }
+
+    /// Forgets the decrypted text and key (the vault was locked). The ciphertext is whatever was last saved.
+    public mutating func relock() {
+        guard metadata.locked, bodyOpened else { return }
+        body = ""
+        plaintextBaseline = nil
+        bodyOpened = false
+        sealingKey = nil
+        // sealedBody still holds the last saved ciphertext.
     }
 
     // MARK: Mutating
@@ -125,7 +206,15 @@ public struct NoteDocument: Sendable {
     public func serialize() -> String {
         let bom = hadBOM ? FrontmatterSplitter.bom : ""
         guard hasFrontmatter else { return body }
-        return bom + (currentBlock() ?? "") + body
+        return bom + (currentBlock() ?? "") + storedBody()
+    }
+
+    /// What goes after the frontmatter: the plaintext body, or for a locked note its ciphertext.
+    private func storedBody() -> String {
+        guard metadata.locked else { return body }
+        guard bodyOpened, let key = sealingKey else { return sealedBody ?? body }
+        if let sealedBody, body == plaintextBaseline { return sealedBody }   // untouched: byte-for-byte
+        return Vault.seal(body, key: key, noteID: metadata.id)
     }
 
     private func currentBlock() -> String? {
@@ -138,6 +227,12 @@ public struct NoteDocument: Sendable {
     public mutating func markSaved() {
         originalBlock = hasFrontmatter ? currentBlock() : nil
         baseline = metadata
+        if metadata.locked, bodyOpened {
+            sealedBody = storedBody()
+            plaintextBaseline = body
+        } else if !metadata.locked {
+            sealedBody = nil
+        }
     }
 
     /// After saving a snapshot of this document while edits continued, adopt the
@@ -149,6 +244,8 @@ public struct NoteDocument: Sendable {
         baseline = saved.baseline
         hasFrontmatter = saved.hasFrontmatter
         hadBOM = saved.hadBOM
+        sealedBody = saved.sealedBody
+        plaintextBaseline = saved.plaintextBaseline
     }
 
     /// True when `other` would serialize to the same file contents.

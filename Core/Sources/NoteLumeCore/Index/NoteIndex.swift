@@ -125,6 +125,14 @@ public final class NoteIndex: Sendable {
                 t.column("value", .text).notNull()
             }
         }
+        m.registerMigration("v2-locked-notes") { db in
+            try db.alter(table: "note") { t in t.add(column: "locked", .boolean).notNull().defaults(to: false) }
+            // Device-specific: the title a locked note had when it was last unlocked here. Survives index rebuilds.
+            try db.create(table: "locked_title") { t in
+                t.primaryKey("note_id", .text)
+                t.column("title", .text).notNull()
+            }
+        }
         return m
     }
 
@@ -139,8 +147,18 @@ public final class NoteIndex: Sendable {
                 try Self.clearDerived(db)
                 try db.execute(sql: "DELETE FROM window_geometry")
                 try db.execute(sql: "DELETE FROM reminder_state")
+                try db.execute(sql: "DELETE FROM locked_title")
             }
             try db.execute(sql: "INSERT OR REPLACE INTO meta(key, value) VALUES('notes_path', ?)", arguments: [directory.path])
+        }
+    }
+
+    /// Rewrites the database file and empties the write-ahead log, so text that was indexed earlier and has since
+    /// been deleted or replaced (for example a note that was just locked) does not linger in free pages.
+    public func scrubDeletedContent() throws {
+        try pool.writeWithoutTransaction { db in
+            try db.execute(sql: "VACUUM")
+            try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")
         }
     }
 
@@ -190,25 +208,42 @@ public final class NoteIndex: Sendable {
         let labelsJSON = json(m.labels)
         let issuesJSON = json(doc.issues)
         let explicit = !(m.title?.isEmpty ?? true)
-        let preview = PreviewBuilder.preview(body: doc.body, hasExplicitTitle: explicit)
-
         let uuid = m.id.uuidString.lowercased()
+
+        // Locked notes never put body text, a preview or a snippet into the index. A title derived from the
+        // body is remembered in a device-local table so the note stays findable by name while locked.
+        var title = doc.displayTitle
+        var ftsBody = doc.body
+        var preview = PreviewBuilder.preview(body: doc.body, hasExplicitTitle: explicit)
+        if m.locked {
+            preview = ""
+            ftsBody = ""
+            if explicit {
+                try db.execute(sql: "DELETE FROM locked_title WHERE note_id = ?", arguments: [uuid])
+            } else if doc.isBodyAvailable {
+                try db.execute(sql: "INSERT OR REPLACE INTO locked_title(note_id, title) VALUES(?,?)", arguments: [uuid, title])
+            } else {
+                title = try String.fetchOne(db, sql: "SELECT title FROM locked_title WHERE note_id = ?", arguments: [uuid]) ?? title
+            }
+        } else {
+            try db.execute(sql: "DELETE FROM locked_title WHERE note_id = ?", arguments: [uuid])
+        }
         try db.execute(sql: """
             INSERT INTO note (uuid, file_mtime, file_size, content_hash, title, explicit_title, labels, color, text_color,
-                              opacity, reminder, sticky, created, updated, preview, issues, downloaded, missing_since)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NULL)
+                              opacity, reminder, sticky, created, updated, preview, issues, locked, downloaded, missing_since)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NULL)
             ON CONFLICT(uuid) DO UPDATE SET
                 file_mtime=excluded.file_mtime, file_size=excluded.file_size, content_hash=excluded.content_hash,
                 title=excluded.title, explicit_title=excluded.explicit_title, labels=excluded.labels,
                 color=excluded.color, text_color=excluded.text_color, opacity=excluded.opacity,
                 reminder=excluded.reminder, sticky=excluded.sticky, created=excluded.created,
                 updated=excluded.updated, preview=excluded.preview, issues=excluded.issues,
-                downloaded=1, missing_since=NULL
+                locked=excluded.locked, downloaded=1, missing_since=NULL
             """, arguments: [
                 uuid, note.version.modified.timeIntervalSince1970, note.version.size, note.version.hash,
-                doc.displayTitle, explicit, labelsJSON, m.color, m.textColor, m.opacity,
+                title, explicit, labelsJSON, m.color, m.textColor, m.opacity,
                 m.reminder?.timeIntervalSince1970, m.sticky, m.created.timeIntervalSince1970,
-                m.updated.timeIntervalSince1970, preview, issuesJSON,
+                m.updated.timeIntervalSince1970, preview, issuesJSON, m.locked,
             ])
         let rowid = try Int64.fetchOne(db, sql: "SELECT rowid FROM note WHERE uuid = ?", arguments: [uuid])!
 
@@ -218,7 +253,7 @@ public final class NoteIndex: Sendable {
         }
         try db.execute(sql: "DELETE FROM note_fts WHERE rowid = ?", arguments: [rowid])
         try db.execute(sql: "INSERT INTO note_fts(rowid, title, labels, body) VALUES(?,?,?,?)",
-                       arguments: [rowid, doc.displayTitle, m.labels.joined(separator: " "), doc.body])
+                       arguments: [rowid, title, m.labels.joined(separator: " "), ftsBody])
     }
 
     /// Records that a file exists but its content is not yet available locally.
@@ -396,7 +431,8 @@ public final class NoteIndex: Sendable {
             sticky: row["sticky"],
             created: Date(timeIntervalSince1970: row["created"]),
             updated: Date(timeIntervalSince1970: row["updated"]),
-            preview: row["preview"], issues: issues, isDownloaded: row["downloaded"])
+            preview: row["preview"], issues: issues, isDownloaded: row["downloaded"],
+            isLocked: row["locked"] ?? false)
     }
 
     // MARK: Device-specific state

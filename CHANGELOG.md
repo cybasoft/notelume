@@ -3,6 +3,21 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
+## 1.0.8
+
+### Added
+
+- Locked notes. Lock a note from its menu to encrypt its text in the notes folder
+  with one app-wide passphrase (and Touch ID or your Mac password on that Mac).
+  Locked notes stay findable by title, show "Locked" instead of a preview, and are
+  kept out of Spotlight, reminder text and the search index. Unlock for 1, 5, 15
+  or 60 minutes of inactivity, or until you quit; they also lock on sleep and
+  screen lock. Set up under Settings > Locked Notes. Pasted images are not encrypted.
+
+## 1.0.7
+
+- Improved nested list items UI
+
 ## 1.0.6
 
 ### Fixed

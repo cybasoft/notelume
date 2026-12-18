@@ -63,6 +63,12 @@ public final class BackupStore: @unchecked Sendable {
         return listLocked(id: id).reversed()
     }
 
+    /// Deletes every saved version of a note. Used when a note becomes locked, so readable copies do not outlive the lock.
+    public func purgeHistory(for id: UUID) {
+        lock.lock(); defer { lock.unlock() }
+        try? fm.removeItem(at: folder(for: id))
+    }
+
     public func data(for version: Version) throws -> Data { try Data(contentsOf: version.url) }
 
     /// IDs that have history, e.g. for finding notes deleted outside the app.

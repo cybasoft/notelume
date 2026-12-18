@@ -27,6 +27,8 @@ public struct MediaCleanupReport: Sendable, Equatable {
 /// - Unused images are moved to `.trash/media/` instead of being deleted, so undo, version history and a
 ///   late-arriving sync can still bring them back. A quarantined image that is referenced again is
 ///   restored; one that stays unused past the retention period is deleted.
+/// - A locked note's text is encrypted, so its image references cannot be seen. Every image named after a
+///   locked note's ID therefore counts as used.
 /// - If any note cannot be read (offline, still downloading from the cloud, unreadable), nothing is changed.
 struct MediaSweeper: Sendable {
     let notesDirectory: URL
@@ -48,6 +50,17 @@ struct MediaSweeper: Sendable {
         return match.range == range
     }
 
+    /// Names found in note text, plus the owners of locked notes whose text cannot be searched.
+    struct References {
+        var names = Set<String>()
+        var lockedOwnerPrefixes = Set<String>()
+
+        func contains(_ name: String) -> Bool {
+            let lower = name.lowercased()
+            return names.contains(lower) || lockedOwnerPrefixes.contains { lower.hasPrefix($0) }
+        }
+    }
+
     static func referencedNames(in text: String) -> Set<String> {
         let ns = text as NSString
         var names = Set<String>()
@@ -67,7 +80,7 @@ struct MediaSweeper: Sendable {
 
         for url in managedFiles(in: quarantineDirectory) {
             let name = url.lastPathComponent
-            if referenced.contains(name.lowercased()) {
+            if referenced.contains(name) {
                 let destination = mediaDirectory.appendingPathComponent(name)
                 guard !fm.fileExists(atPath: destination.path) else { continue }
                 try? fm.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
@@ -79,7 +92,7 @@ struct MediaSweeper: Sendable {
 
         for url in managedFiles(in: mediaDirectory) {
             let name = url.lastPathComponent
-            guard !referenced.contains(name.lowercased()), now.timeIntervalSince(modified(url)) > minimumAge else { continue }
+            guard !referenced.contains(name), now.timeIntervalSince(modified(url)) > minimumAge else { continue }
             if quarantine(url, now: now) { report.quarantined.append(name) }
         }
         return report
@@ -123,26 +136,27 @@ struct MediaSweeper: Sendable {
     }
 
     /// Every image name any note text mentions, or nil when the notes cannot all be read reliably.
-    private func collectReferences() -> Set<String>? {
-        var names = Set<String>()
+    private func collectReferences() -> References? {
+        var references = References()
         for directory in [notesDirectory, notesDirectory.appendingPathComponent(FileNoteRepository.trashFolderName, isDirectory: true)] {
             guard let found = referencedNames(inNotesAt: directory) else { return nil }
-            names.formUnion(found)
+            references.names.formUnion(found.names)
+            references.lockedOwnerPrefixes.formUnion(found.lockedOwnerPrefixes)
         }
-        for draft in recovery.allDrafts() { names.formUnion(Self.referencedNames(in: draft.text)) }
-        return names
+        for draft in recovery.allDrafts() { references.names.formUnion(Self.referencedNames(in: draft.text)) }
+        return references
     }
 
-    private func referencedNames(inNotesAt directory: URL) -> Set<String>? {
+    private func referencedNames(inNotesAt directory: URL) -> References? {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: directory.path, isDirectory: &isDirectory) else {
-            return directory == notesDirectory ? nil : []
+            return directory == notesDirectory ? nil : References()
         }
         guard isDirectory.boolValue, let urls = try? fm.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.isDirectoryKey, .ubiquitousItemDownloadingStatusKey])
         else { return nil }
-        var names = Set<String>()
+        var found = References()
         for url in urls {
             let name = url.lastPathComponent
             // A cloud placeholder means a note that has not downloaded yet, so its images look unused.
@@ -153,8 +167,12 @@ struct MediaSweeper: Sendable {
             if let status = values?.ubiquitousItemDownloadingStatus, status != .current { return nil }
             guard let data = try? FileNoteRepository.coordinatedRead(url), let text = String(data: data, encoding: .utf8)
             else { return nil }
-            names.formUnion(Self.referencedNames(in: text))
+            found.names.formUnion(Self.referencedNames(in: text))
+            if let id = NoteFileName.id(fromFilename: name),
+               NoteDocument(text: text, filenameID: id).isLocked {
+                found.lockedOwnerPrefixes.insert(id.uuidString.lowercased() + "_")
+            }
         }
-        return names
+        return found
     }
 }

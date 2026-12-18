@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum StoreAvailability: Equatable, Sendable {
@@ -42,6 +43,8 @@ public actor NoteStore {
     public nonisolated let backups: BackupStore
     public nonisolated let recovery: RecoveryStore
     public nonisolated let notesDirectory: URL
+    /// The unlocked vault key, in memory only. Empty while locked notes are locked.
+    public nonisolated let vaultKey = VaultKeyBox()
     public nonisolated var mediaDirectory: URL { notesDirectory.appendingPathComponent("media", isDirectory: true) }
 
     private let reconciler: Reconciler
@@ -209,6 +212,52 @@ public actor NoteStore {
         return "media/\(name)"
     }
 
+    // MARK: Locking
+
+    /// The vault description stored beside the notes, if one has been set up.
+    public nonisolated func vaultFile() throws -> VaultFile? { try VaultFile.load(from: notesDirectory) }
+
+    /// Notes whose body is encrypted.
+    public nonisolated func lockedNoteIDs() throws -> [UUID] {
+        try index.search(SearchQuery(limit: 100_000)).filter(\.note.isLocked).map(\.id)
+    }
+
+    /// Encrypts a note's body. Unlike a metadata edit this also reaches the plaintext copies the app keeps: with
+    /// `purgingHistory` the note's older version history, which holds readable text, is deleted.
+    public func lockNote(_ id: UUID, purgingHistory: Bool) async throws {
+        guard let key = vaultKey.current else { throw VaultError.locked }
+        for _ in 0..<3 {
+            let loaded = try await repository.read(id: id)
+            var doc = loaded.document
+            guard !doc.isLocked else { return }
+            guard doc.canEditMetadata || !doc.hasFrontmatter else { throw NoteError.coordination("This note's metadata cannot be edited, so it cannot be locked.") }
+            doc.lock(with: key)
+            guard doc.isLocked else { throw NoteError.coordination("This note could not be locked.") }
+            if case .saved = try await save(doc, expecting: loaded.version) {
+                // After the save: writing a note snapshots the readable text it replaces.
+                if purgingHistory { backups.purgeHistory(for: id) }
+                recovery.clear(id)
+                try? index.scrubDeletedContent()
+                return
+            }
+        }
+        throw NoteError.coordination("The note changed while locking it; please try again.")
+    }
+
+    /// Removes the lock and saves the note as readable text.
+    public func unlockNotePermanently(_ id: UUID) async throws {
+        guard let key = vaultKey.current else { throw VaultError.locked }
+        for _ in 0..<3 {
+            let loaded = try await repository.read(id: id)
+            var doc = loaded.document
+            guard doc.isLocked else { return }
+            guard doc.unlock(with: key) else { throw VaultError.decryptionFailed }
+            doc.removeLock()
+            if case .saved = try await save(doc, expecting: loaded.version) { return }
+        }
+        throw NoteError.coordination("The note changed while unlocking it; please try again.")
+    }
+
     // MARK: Trash
 
     public func trash(_ id: UUID) async throws {
@@ -300,13 +349,25 @@ public actor NoteStore {
         switch resolution {
         case .keepBoth:
             let meta = copyDoc.document.metadata
-            _ = try await create(body: copyDoc.document.body, labels: meta.labels + ["conflict"], color: meta.color, title: meta.title)
+            if meta.locked {
+                // Keep the ciphertext as it is; no key is needed to copy a locked note.
+                var copyMeta = meta
+                copyMeta.id = UUID()
+                copyMeta.labels = LabelNormalizer.normalize(meta.labels + ["conflict"])
+                var doc = NoteDocument(metadata: copyMeta, body: "")
+                doc.adoptContent(of: copyDoc.document)
+                let created = try await repository.create(doc)
+                try index.upsert(created)
+                emit(.notesChanged(updated: [copyMeta.id], removed: [], external: false))
+            } else {
+                _ = try await create(body: copyDoc.document.body, labels: meta.labels + ["conflict"], color: meta.color, title: meta.title)
+            }
         case .useCopy:
             let original = try await repository.read(id: copy.originalID)
             backups.snapshot(id: copy.originalID, data: Data(original.document.serialize().utf8), reason: .conflict)
             var replacement = original.document
-            replacement.body = copyDoc.document.body
             if replacement.canEditMetadata { replacement.metadata = copyDoc.document.metadata; replacement.metadata.id = copy.originalID }
+            replacement.adoptContent(of: copyDoc.document)
             replacement.touch()
             if case .conflict = try await save(replacement, expecting: original.version) {
                 throw NoteError.coordination("The note changed while resolving; please try again.")
@@ -325,7 +386,9 @@ public actor NoteStore {
         let probe = NoteDocument(text: text, filenameID: UUID())
         var meta = probe.hasFrontmatter ? probe.metadata : NoteMetadata()
         meta.id = UUID()
-        let created = try await repository.create(NoteDocument(metadata: meta, body: probe.body))
+        var imported = NoteDocument(metadata: meta, body: probe.body)
+        imported.adoptContent(of: probe)
+        let created = try await repository.create(imported)
         try index.upsert(created)
         emit(.notesChanged(updated: [meta.id], removed: [], external: false))
         return created

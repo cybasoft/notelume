@@ -44,7 +44,9 @@ public final class NoteEditSession {
     public init(loaded: LoadedNote, store: NoteStore,
                 autosaveDelay: Duration = .milliseconds(800), draftDelay: Duration = .milliseconds(250)) {
         self.noteID = loaded.document.metadata.id
-        self.document = loaded.document
+        var document = loaded.document
+        if let key = store.vaultKey.current { document.unlock(with: key) }
+        self.document = document
         self.version = loaded.version
         self.store = store
         self.autosaveDelay = autosaveDelay
@@ -56,7 +58,7 @@ public final class NoteEditSession {
     // MARK: Editing
 
     public func setBody(_ body: String) {
-        guard body != document.body else { return }
+        guard document.isBodyAvailable, body != document.body else { return }
         document.body = body
         didEdit()
     }
@@ -118,6 +120,26 @@ public final class NoteEditSession {
         store.recovery.write(.init(noteID: noteID, baseHash: version?.hash,
                                    text: document.serialize(), savedAt: Date()))
     }
+
+    /// Decrypts the document if it is locked and the vault is open. Returns false if its text is still unreadable.
+    @discardableResult
+    public func unlockIfPossible() -> Bool {
+        guard document.isLocked, !document.isBodyAvailable else { return document.isBodyAvailable }
+        guard let key = store.vaultKey.current else { return false }
+        return document.unlock(with: key)
+    }
+
+    /// Forgets a locked note's text because the vault locked. Unsaved edits stay in the (encrypted) recovery draft.
+    public func relock() {
+        guard document.isLocked, document.isBodyAvailable else { return }
+        if state != .clean { abandon(keepingDraft: true) }
+        document.relock()
+        generation += 1
+        revision += 1
+    }
+
+    /// False for a locked note that cannot be read yet; the editor shows an unlock prompt instead of text.
+    public var isReadable: Bool { document.isBodyAvailable }
 
     // MARK: Saving
 
@@ -220,6 +242,7 @@ public final class NoteEditSession {
 
     private func adopt(_ disk: LoadedNote) {
         document = disk.document
+        unlockIfPossible()
         version = disk.version
         conflictingDisk = nil
         state = .clean
@@ -284,6 +307,7 @@ public final class NoteEditSession {
     public func applyRecoveredDraft(_ draft: RecoveryStore.Draft) async {
         autosave?.cancel()
         document = NoteDocument(text: draft.text, filenameID: noteID)
+        unlockIfPossible()
         generation += 1
         revision += 1
         conflictingDisk = nil

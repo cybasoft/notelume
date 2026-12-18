@@ -12,10 +12,11 @@ struct SettingsView: View {
                 EditorSettings(settings: settings).tabItem { Label("Editor", systemImage: "square.and.pencil") }
                 WindowSettings(model: model, settings: settings).tabItem { Label("Notes", systemImage: "rectangle.on.rectangle") }
                 ShortcutSettings(settings: settings, changed: onHotKeysChanged).tabItem { Label("Shortcuts", systemImage: "keyboard") }
+                LockedNotesSettings(model: model, settings: settings).tabItem { Label("Locked Notes", systemImage: "lock") }
                 ReminderSettings(model: model).tabItem { Label("Reminders", systemImage: "bell") }
                 DataSettings(model: model).tabItem { Label("Data", systemImage: "externaldrive") }
             }
-            .frame(width: 520, height: 380)
+            .frame(width: 520, height: 420)
             .padding(.horizontal, 20)
             .padding(.top, 20)
             AboutFooter().padding(.vertical, 10)
@@ -325,7 +326,7 @@ private struct DataSettings: View {
                 }
             }
             Section("Privacy") {
-                Text("NoteLume never sends note content anywhere. If your notes folder is in iCloud Drive, Dropbox or similar, that service handles the files under its own privacy policy. Notes are stored unencrypted as readable Markdown.")
+                Text("NoteLume never sends note content anywhere. If your notes folder is in iCloud Drive, Dropbox or similar, that service handles the files under its own privacy policy. Notes are stored as readable Markdown, except notes you lock: their text is encrypted.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

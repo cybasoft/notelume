@@ -101,6 +101,10 @@ enum MetadataCodec {
             if let enabled = node.bool { meta.markdown = enabled } else { bad("markdown", "expected true or false") }
         }
 
+        if let node = fields["locked"] {
+            if let b = node.bool { meta.locked = b } else { bad("locked", "expected true or false") }
+        }
+
         for name in ["created", "updated"] {
             guard let s = string(name) else { continue }
             if let d = ISO8601.parse(s) {
@@ -128,7 +132,7 @@ enum MetadataCodec {
     }
 
     private static let keyOrder = ["schema", "id", "title", "labels", "color", "textColor",
-                                   "opacity", "reminder", "sticky", "markdown", "created", "updated"]
+                                   "opacity", "reminder", "sticky", "markdown", "locked", "created", "updated"]
 
     private static func values(_ m: NoteMetadata) -> [String: Value] {
         var v: [String: Value] = [:]
@@ -142,6 +146,7 @@ enum MetadataCodec {
         if let r = m.reminder { v["reminder"] = .scalar(quote(ISO8601.format(r))) }
         v["sticky"] = .scalar(m.sticky ? "true" : "false")
         v["markdown"] = .scalar(m.markdown ? "true" : "false")
+        if m.locked { v["locked"] = .scalar("true") }
         v["created"] = .scalar(quote(ISO8601.format(m.created)))
         v["updated"] = .scalar(quote(ISO8601.format(m.updated)))
         return v

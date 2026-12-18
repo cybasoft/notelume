@@ -29,7 +29,33 @@ Rules
 - No title ⇒ display title is the first non-empty body line (the body is never modified to set a title).
 - Missing frontmatter ⇒ opens normally; "Initialize Metadata" prepends a block without touching the body.
 - Unterminated or invalid YAML, or a newer `schema` ⇒ the file is kept verbatim and metadata edits are disabled; body edits still work.
+- `locked: true` marks a note whose body is encrypted (see "Locked notes"). It is omitted when the note is not locked.
 - Window position/size, search index, reminder delivery state and preferences are **never** in the file.
+
+## Locked notes
+
+A locked note keeps its frontmatter readable (title, labels, color, reminder, timestamps) and replaces the body with
+an armored AES-256-GCM block:
+
+```markdown
+---
+schema: 1
+id: "…"
+title: "Optional explicit title"
+locked: true
+---
+notelume-enc:v1
+<base64, wrapped at 76 columns>
+```
+
+- One app-wide vault key encrypts every locked note. `.notelume-vault` in the notes folder stores that key wrapped by a
+  PBKDF2-HMAC-SHA256 key from the passphrase, and wrapped again by a recovery code. It syncs with the notes.
+- The nonce is derived from the note ID and text, so an unchanged locked note is written back byte-for-byte.
+- A locked note's derived title (first body line) is not stored in the file. It is cached in the local index database
+  so the note stays findable by title; on another Mac it shows as "Locked note" until opened once there.
+- Locked notes have no body text, preview or snippet in the search index, Spotlight or reminder notifications.
+- Pasted images are separate PNG files in `media/` and are **not** encrypted.
+- Older versions of the app show the ciphertext as the note body; do not edit it there.
 
 ## Attached images
 

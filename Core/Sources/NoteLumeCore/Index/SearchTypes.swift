@@ -16,6 +16,8 @@ public struct NoteSummary: Identifiable, Equatable, Sendable {
     public var issues: [NoteIssue]
     /// False while a cloud file has not finished downloading.
     public var isDownloaded: Bool
+    /// The body is encrypted. `preview` is always empty for these notes.
+    public var isLocked: Bool = false
 }
 
 public struct SearchHit: Identifiable, Equatable, Sendable {

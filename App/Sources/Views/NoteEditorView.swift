@@ -80,11 +80,16 @@ struct NoteEditorView: View {
             headerBar
             if windowState != nil { windowTitleRow }
             tagBar
-            formattingToolbar
-            if showFindBar { findBar }
-            editorSurface
-            pasteNoticeView
-            toastView
+            if session.isReadable {
+                formattingToolbar
+                if showFindBar { findBar }
+                editorSurface
+                pasteNoticeView
+                toastView
+            } else {
+                // No note text is on screen (or in the view hierarchy) while the vault is locked.
+                LockedNoteView(model: model, hasVault: model.hasVault)
+            }
             bottomToolbar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -126,6 +131,7 @@ struct NoteEditorView: View {
                 request.complete(note.id, note.title)
             }
         }
+        .onAppear { if session.document.isLocked { model.noteVaultActivity() } }
         .onDisappear {
             typingTask?.cancel()
             toastTask?.cancel()
@@ -528,7 +534,12 @@ struct NoteEditorView: View {
                         }
                     }
                     Divider()
-                    Button("Version History…") { showHistory = true }
+                    if session.document.isLocked {
+                        Button("Remove Lock…") { model.requestRemoveLock(session.noteID) }
+                    } else {
+                        Button("Lock Note…") { model.requestLock(session.noteID) }
+                    }
+                    if !session.document.isLocked { Button("Version History…") { showHistory = true } }
                     Button("Show in Finder") {
                         if let dir = model.folderURL {
                             NSWorkspace.shared.activateFileViewerSelecting([
