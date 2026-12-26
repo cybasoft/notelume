@@ -84,6 +84,13 @@ example after restoring a version) it is moved back at the next launch, and
 otherwise it is deleted after 90 days. If any note cannot be read, for instance
 while a cloud folder is still downloading, nothing is moved.
 
+## Attached files
+
+Other files live in `attachments/<note-uuid>/<6 hex>-<name>` (written by `scripts/import_notion.py`) and are
+linked with a relative, percent-encoded path. ⌘-click (or a click in Preview) opens the file. They are cleaned up
+like unused images: removed when their note is permanently deleted, and set aside in `.trash/attachments/` when no
+note links to them, unless the file does not follow this naming.
+
 ## Links between notes
 
 `/link` inserts a standard Markdown link to another note's file:

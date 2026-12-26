@@ -277,7 +277,7 @@ public actor NoteStore {
     /// The caller is responsible for confirming with the user first.
     public func deletePermanently(_ id: UUID) async throws {
         try await repository.deletePermanently(id: id)
-        await removeMediaImages(for: [id])
+        await removeMediaFiles(for: [id])
     }
 
     public func emptyTrash() async throws {
@@ -286,13 +286,13 @@ public actor NoteStore {
             try await repository.deletePermanently(id: note.id)
             removed.append(note.id)
         }
-        await removeMediaImages(for: removed)
+        await removeMediaFiles(for: removed)
     }
 
-    /// Deletes the images of permanently deleted notes, keeping any that another note still uses.
-    private func removeMediaImages(for noteIDs: [UUID]) async {
+    /// Deletes the images and attachments of permanently deleted notes, keeping any that another note still uses.
+    private func removeMediaFiles(for noteIDs: [UUID]) async {
         let sweeper = mediaSweeper
-        await Task.detached(priority: .utility) { sweeper.removeImages(ownedBy: noteIDs) }.value
+        await Task.detached(priority: .utility) { sweeper.removeFiles(ownedBy: noteIDs) }.value
     }
 
     private nonisolated var mediaSweeper: MediaSweeper { MediaSweeper(notesDirectory: notesDirectory, recovery: recovery) }

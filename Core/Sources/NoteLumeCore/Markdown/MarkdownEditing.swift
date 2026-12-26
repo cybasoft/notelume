@@ -110,6 +110,18 @@ public enum MarkdownEditing {
         return NoteFileName.id(fromFilename: name)
     }
 
+    /// The file a relative link such as `attachments/<uuid>/report%20one.pdf` points to. Only files under
+    /// `attachments/` and `media/` in the notes folder resolve; web links and anything else return nil.
+    public static func localFileURL(fromLinkDestination destination: String, in directory: URL) -> URL? {
+        var path = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        path = path.removingPercentEncoding ?? path
+        if path.hasPrefix("./") { path.removeFirst(2) }
+        let parts = path.split(separator: "/")
+        guard parts.count > 1, parts[0] == "attachments" || parts[0] == "media",
+              !path.hasPrefix("/"), !parts.contains("..") else { return nil }
+        return directory.appendingPathComponent(path).standardizedFileURL
+    }
+
     public static func searchMatches(in text: String, query: String) -> [NSRange] {
         let ns = text as NSString
         let needle = query as NSString

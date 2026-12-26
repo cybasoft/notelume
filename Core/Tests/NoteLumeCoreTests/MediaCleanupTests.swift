@@ -137,4 +137,56 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: sb.notes.appendingPathComponent(shared).path))
         #expect(!FileManager.default.fileExists(atPath: sb.notes.appendingPathComponent(alone).path))
     }
+
+    private func addAttachment(_ sb: Sandbox, owner: UUID, name: String, age: TimeInterval = 0) throws -> String {
+        let path = "attachments/\(owner.uuidString.lowercased())/\(name)"
+        let url = sb.notes.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: url.path)
+        return path
+    }
+
+    private func exists(_ sb: Sandbox, _ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: sb.notes.appendingPathComponent(path).path)
+    }
+
+    @Test func permanentDeleteRemovesAttachmentsUnlessAnotherNoteLinksThem() async throws {
+        let sb = try Sandbox(); let store = try makeStore(sb)
+        let doomedID = try await store.create(body: "doomed").document.metadata.id
+        let alone = try addAttachment(sb, owner: doomedID, name: "0a1b2c-my report.pdf")
+        let shared = try addAttachment(sb, owner: doomedID, name: "1a1b2c-shared.pdf")
+        _ = try await store.create(body: "[s](\(shared))")
+
+        try await store.trash(doomedID)
+        #expect(exists(sb, alone))
+        try await store.emptyTrash()
+
+        #expect(!exists(sb, alone) && exists(sb, shared))
+    }
+
+    @Test func unlinkedAttachmentsAreSetAsideAndRestored() async throws {
+        let sb = try Sandbox(); let store = try makeStore(sb)
+        let id = UUID()
+        let used = try addAttachment(sb, owner: id, name: "0a1b2c-my report.pdf", age: week)
+        let unused = try addAttachment(sb, owner: id, name: "1a1b2c-old.pdf", age: week)
+        let own = try addAttachment(sb, owner: id, name: "mine.pdf", age: week)
+        let link = "[r](attachments/\(id.uuidString.lowercased())/0a1b2c-my%20report.pdf)"
+        try sb.writeRaw(link, id: id)
+
+        await store.cleanUpUnusedMedia(minimumAge: 24 * 3600)
+        #expect(exists(sb, used) && exists(sb, own) && !exists(sb, unused) && exists(sb, ".trash/" + unused))
+
+        try sb.writeRaw(link + " [o](\(unused))", id: id)
+        await store.cleanUpUnusedMedia(minimumAge: 24 * 3600)
+        #expect(exists(sb, unused))
+    }
+
+    @Test func onlyLocalAttachmentLinksResolveToFiles() {
+        let dir = URL(fileURLWithPath: "/notes", isDirectory: true)
+        #expect(MarkdownEditing.localFileURL(fromLinkDestination: "attachments/a/b%20c.pdf", in: dir)?.path == "/notes/attachments/a/b c.pdf")
+        for dest in ["https://example.com/a.pdf", "attachments/../../etc/passwd", "attachments/%2E%2E/x", "/etc/passwd", "other/a.pdf"] {
+            #expect(MarkdownEditing.localFileURL(fromLinkDestination: dest, in: dir) == nil)
+        }
+    }
 }

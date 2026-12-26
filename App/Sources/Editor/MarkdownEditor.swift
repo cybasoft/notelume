@@ -508,6 +508,16 @@ struct MarkdownEditor: NSViewRepresentable {
             return nil
         }
 
+        func attachmentURL(at index: Int) -> URL? {
+            guard let directory = parent.notesDirectory else { return nil }
+            for span in cachedSpans {
+                if case .link(let dest) = span.kind, let dest, NSLocationInRange(index, span.range) {
+                    return MarkdownEditing.localFileURL(fromLinkDestination: dest, in: directory)
+                }
+            }
+            return nil
+        }
+
         func noteLinkID(at index: Int) -> UUID? {
             for span in cachedSpans {
                 if case .link(let dest) = span.kind, let dest, NSLocationInRange(index, span.range) {
@@ -876,6 +886,10 @@ struct MarkdownEditor: NSViewRepresentable {
                 if visual { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
                 if let dest, MarkdownEditing.noteID(fromLinkDestination: dest) != nil {
                     attrs[.toolTip] = "Linked note (⌘-click to open)"
+                } else if let dest, let directory = parent.notesDirectory,
+                    MarkdownEditing.localFileURL(fromLinkDestination: dest, in: directory) != nil
+                {
+                    attrs[.toolTip] = "Attached file (⌘-click to open)"
                 } else if let dest, let url = URL(string: dest) {
                     attrs[.toolTip] = url.absoluteString
                 }
@@ -2335,8 +2349,17 @@ final class MarkdownTextView: NSTextView {
                     coordinator?.parent.onOpenNote(id)
                     return
                 }
+                if followsLink, let file = coordinator?.attachmentURL(at: idx) {
+                    // Show it in Finder when no app will open it; beep when the file is gone.
+                    if !FileManager.default.fileExists(atPath: file.path) {
+                        NSSound.beep()
+                    } else if !NSWorkspace.shared.open(file) {
+                        NSWorkspace.shared.activateFileViewerSelecting([file])
+                    }
+                    return
+                }
                 if event.modifierFlags.contains(.command),
-                    let url = coordinator?.linkDestination(at: idx)
+                    let url = coordinator?.linkDestination(at: idx), url.scheme != nil
                 {
                     NSWorkspace.shared.open(url)
                     return
