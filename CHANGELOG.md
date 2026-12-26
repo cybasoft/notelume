@@ -3,6 +3,21 @@
 All notable changes to NoteLume are listed here. Versions follow
 [semantic versioning](https://semver.org/).
 
+## 1.0.9
+
+### Added
+
+- Select several notes with ⌘-click, ⇧-click or ⌘A, then add or remove tags,
+  make them sticky or unpin them, lock or unlock them, or move them to the Trash.
+  The Trash also lets you restore or permanently delete several notes at once.
+
+### Fixed
+
+- Links to files in `attachments/` now open with ⌘-click, or a click in Preview,
+  instead of showing an error.
+- Attachments are now cleaned up like pasted images: they are removed when their
+  note is permanently deleted, unless another note still links to them.
+
 ## 1.0.8
 
 ### Added
