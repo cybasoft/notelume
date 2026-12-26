@@ -21,7 +21,8 @@ final class AppModel {
     private(set) var reminders: ReminderCoordinator?
     private(set) var reminderStatus: ReminderStatus?
 
-    var selection: SidebarItem = .all { didSet { refresh() } }
+    var selection: SidebarItem = .all { didSet { noteSelection.clear(); refresh() } }
+    var noteSelection = NoteSelection()
     var searchText = "" { didSet { refresh() } }
     private(set) var hits: [SearchHit] = []
     private(set) var allNoteCount = 0
@@ -89,6 +90,7 @@ final class AppModel {
         if let old = store { await old.stop() }
         sessions.removeAll()
         selectedNoteID = nil
+        noteSelection.clear()
         do {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
                 .appendingPathComponent("NoteLume", isDirectory: true)
@@ -327,12 +329,17 @@ final class AppModel {
         guard let store else { return }
         Task {
             do {
-                windows?.close(id)
-                if selectedNoteID == id { selectedNoteID = nil }
-                sessions[id] = nil
+                discardEditor(for: id)
                 try await store.trash(id)
             } catch { lastError = error.localizedDescription }
         }
+    }
+
+    /// Closes a note's window and editor before its file moves away.
+    func discardEditor(for id: UUID) {
+        windows?.close(id)
+        if selectedNoteID == id { selectedNoteID = nil }
+        sessions[id] = nil
     }
 
     func renameLabel(_ old: String, to new: String) {

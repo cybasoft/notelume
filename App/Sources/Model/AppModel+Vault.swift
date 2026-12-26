@@ -8,6 +8,8 @@ enum VaultFollowUp: Equatable {
     case none
     case lock(UUID)
     case open(UUID)
+    case lockMany([UUID])
+    case removeLocks([UUID])
 }
 
 extension AppModel {
@@ -206,6 +208,8 @@ extension AppModel {
         case .none: break
         case .lock(let id): if isVaultUnlocked { confirmAndLock(id) }
         case .open(let id): openNote(id)
+        case .lockMany(let ids): if isVaultUnlocked { requestLock(ids) }
+        case .removeLocks(let ids): if isVaultUnlocked { requestRemoveLock(ids) }
         }
     }
 }

@@ -6,6 +6,8 @@ struct TrashView: View {
     @State private var items: [TrashedNote] = []
     @State private var confirmDelete: TrashedNote?
     @State private var confirmEmpty = false
+    @State private var chosen: Set<UUID> = []
+    @State private var confirmDeleteChosen = false
     @State private var loaded = false
 
     var body: some View {
@@ -13,7 +15,7 @@ struct TrashView: View {
             if items.isEmpty && loaded {
                 ContentUnavailableView("Trash is empty", systemImage: "trash", description: Text("Deleted notes stay here until you remove them permanently."))
             } else {
-                List {
+                List(selection: $chosen) {
                     ForEach(items) { item in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -29,6 +31,29 @@ struct TrashView: View {
                     }
                 }
             }
+        }
+        .safeAreaInset(edge: .top) {
+            if !chosen.isEmpty {
+                HStack {
+                    Text("\(chosen.count) selected").font(.callout.weight(.semibold))
+                    Spacer()
+                    Button("Restore") {
+                        let ids = chosen
+                        act { for id in ids { try await model.store?.restore(id) } }
+                    }
+                    Button("Delete Permanently…", role: .destructive) { confirmDeleteChosen = true }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.bar)
+            }
+        }
+        .confirmationDialog("Permanently delete \(chosen.count) selected note(s)?", isPresented: $confirmDeleteChosen, titleVisibility: .visible) {
+            Button("Delete Permanently", role: .destructive) {
+                let ids = chosen
+                act { for id in ids { try await model.store?.deletePermanently(id) } }
+            }
+        } message: {
+            Text("The files are removed from the notes folder. Final copies stay in local history for 90 days.")
         }
         .task { await load() }
         .toolbar {
@@ -60,6 +85,7 @@ struct TrashView: View {
 
     private func load() async {
         items = (try? await model.store?.trashedNotes()) ?? []
+        chosen.formIntersection(items.map(\.id))
         loaded = true
         await model.refreshTrashCount()
     }

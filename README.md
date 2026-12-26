@@ -19,6 +19,7 @@ macOS 14 or later.
 - Link notes together with `/link`, then ⌘-click a link to open the note.
 - Find notes by title or content, then organize them with tags and colors.
 - Set reminders, browse note history, and recover notes from Trash.
+- Select several notes with ⌘-click, ⇧-click or ⌘A to tag, pin, lock or trash them together.
 - Create and reopen recent notes from the menu bar.
 
 ## Install

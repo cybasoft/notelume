@@ -8,12 +8,13 @@ struct NoteCollectionView: View {
 
     var body: some View {
         let settings = model.settings
+        let order = hits.map(\.id)
         ScrollView {
             if settings?.layout == .tiled {
                 let size = settings?.tileSize ?? 200
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: size * 1.6), spacing: 12)], spacing: 12) {
                     ForEach(hits) { hit in
-                        NoteCard(model: model, hit: hit, tiled: true, showPreview: settings?.showPreviews ?? true)
+                        NoteCard(model: model, hit: hit, tiled: true, showPreview: settings?.showPreviews ?? true, order: order)
                             .frame(height: max(115, size * 0.64))
                     }
                 }
@@ -21,7 +22,7 @@ struct NoteCollectionView: View {
             } else {
                 LazyVStack(spacing: 8) {
                     ForEach(hits) { hit in
-                        NoteCard(model: model, hit: hit, tiled: false, showPreview: settings?.showPreviews ?? true)
+                        NoteCard(model: model, hit: hit, tiled: false, showPreview: settings?.showPreviews ?? true, order: order)
                     }
                 }
                 .padding(14)
@@ -48,10 +49,27 @@ struct NoteCard: View {
     let tiled: Bool
     let showPreview: Bool
     var inSidebar = false
+    /// The notes as listed, for ⇧-click ranges.
+    var order: [UUID] = []
     @State private var hovering = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var note: NoteSummary { hit.note }
+    private var isChosen: Bool { model.noteSelection.contains(note.id) }
+
+    /// ⌘ and ⇧ build a selection; a plain click drops it and opens the note.
+    private func click() {
+        let modifiers = NSEvent.modifierFlags
+        let seed = inSidebar ? model.selectedNoteID : nil
+        if modifiers.contains(.command) {
+            model.noteSelection.toggle(note.id, seed: seed)
+        } else if modifiers.contains(.shift) {
+            model.noteSelection.extend(to: note.id, in: order, seed: seed)
+        } else {
+            model.noteSelection.clear()
+            model.openNote(note.id)
+        }
+    }
 
     var body: some View {
         let bg = NSColor(hex: note.color)
@@ -122,16 +140,32 @@ struct NoteCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
+        .overlay {
+            if isChosen {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.accentColor.opacity(0.12))
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
-        .onTapGesture { model.openNote(note.id) }
-        .contextMenu { menu }
+        .onTapGesture { click() }
+        .contextMenu {
+            if isChosen && model.noteSelection.count > 1 {
+                Text("\(model.noteSelection.count) notes selected")
+                BulkActionItems(model: model)
+            } else {
+                menu
+            }
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
     }
 
     @ViewBuilder private var menu: some View {
         Button("Open") { model.openNote(note.id) }
+        Button(isChosen ? "Deselect" : "Select") { model.noteSelection.toggle(note.id) }
         Button(note.sticky ? "Unpin from Sticky" : "Make Sticky") { model.setSticky(note.id, !note.sticky) }
         Menu("Tags") {
             ForEach(model.labelCounts) { lc in

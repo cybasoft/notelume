@@ -9,6 +9,7 @@ struct LibraryView: View {
     @State private var filter: LibraryFilter = .recent
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @FocusState private var gridFocused: Bool
     @Environment(\.openSettings) private var openSettings
 
     private var editsInLibrary: Bool { model.settings?.noteOpenMode == .library }
@@ -48,6 +49,11 @@ struct LibraryView: View {
         hits.filter { $0.note.sticky } + hits.filter { !$0.note.sticky }
     }
 
+    /// The notes on screen, in order: what bulk selection can reach.
+    private var visibleIDs: [UUID] {
+        (editsInLibrary ? sidebarHits : filteredHits).map(\.id)
+    }
+
     private var notesNeedingAttention: [NoteEditSession] {
         model.sessions.values.filter { session in
             switch session.state {
@@ -79,6 +85,12 @@ struct LibraryView: View {
         }
         .onChange(of: model.hits.map(\.id), initial: true) { _, _ in
             if editsInLibrary, model.selectedNoteID == nil { model.selectNote(sidebarHits.first?.id) }
+        }
+        .onChange(of: visibleIDs) { _, ids in model.noteSelection.keep(only: ids) }
+        .onChange(of: model.noteSelection) { _, selection in
+            // So ⌘A reaches the notes after a ⌘-click.
+            guard !selection.isEmpty else { return }
+            if editsInLibrary { listFocused = true } else { gridFocused = true }
         }
         .onChange(of: model.selection) { _, _ in selectVisibleNote() }
         .onChange(of: model.searchText) { _, _ in selectVisibleNote() }
@@ -224,8 +236,17 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     libraryHeader
                     filterBar.padding(.horizontal, 20).padding(.bottom, 8)
+                    if !model.noteSelection.isEmpty {
+                        BulkActionBar(model: model, visible: visibleIDs).padding(.horizontal, 14)
+                    }
                     if filteredHits.isEmpty { emptyState.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else { NoteCollectionView(model: model, hits: filteredHits) }
+                    else {
+                        NoteCollectionView(model: model, hits: filteredHits)
+                            .focusable()
+                            .focused($gridFocused)
+                            .focusEffectDisabled()
+                            .onCommand(#selector(NSResponder.selectAll(_:))) { model.noteSelection.selectAll(visibleIDs) }
+                    }
                 }
             }
         }
@@ -249,6 +270,7 @@ struct LibraryView: View {
                 sortMenu
             }
             searchField
+            if !model.noteSelection.isEmpty { BulkActionBar(model: model, visible: visibleIDs) }
             noteList
         }
         .padding(12)
@@ -275,7 +297,7 @@ struct LibraryView: View {
                     ForEach(sidebarHits) { hit in
                         NoteCard(model: model, hit: hit, tiled: false,
                                  showPreview: model.settings?.showPreviews ?? true,
-                                 inSidebar: true)
+                                 inSidebar: true, order: visibleIDs)
                             .id(hit.id)
                             .simultaneousGesture(TapGesture().onEnded { listFocused = true })
                     }
@@ -285,6 +307,7 @@ struct LibraryView: View {
             .focusable()
             .focused($listFocused)
             .focusEffectDisabled()
+            .onCommand(#selector(NSResponder.selectAll(_:))) { model.noteSelection.selectAll(visibleIDs) }
             .onKeyPress(.downArrow) { moveSelection(by: 1, proxy: proxy) }
             .onKeyPress(.upArrow) { moveSelection(by: -1, proxy: proxy) }
         }
